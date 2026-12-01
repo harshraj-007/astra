@@ -17,3 +17,7 @@ Chat messages travel on a WebRTC data channel. Astra keeps message content in th
 The archive includes images from the NASA Image and Video Library. Each photo links to its source and credits. Constellation names, star patterns, boundaries, and star positions are bundled from [D3-Celestial](https://github.com/ofrohn/d3-celestial) under its [BSD license](dist/data/d3-celestial-LICENSE.txt). The sky map uses these catalog coordinates.
 
 The immersive sky uses the [4K celestial map from NASA Goddard’s Scientific Visualization Studio](https://svs.gsfc.nasa.gov/3895/). It falls back to catalog stars when WebGL is unavailable. The archive and sky transitions use the bundled Anime.js 4.5.0 build. The fonts are served locally under their accompanying Open Font Licenses.
+
+### Relay for restricted networks
+
+If two browsers can reach Astra but cannot connect directly to each other, enable a TURN relay. For [Cloudflare Realtime TURN](https://developers.cloudflare.com/realtime/turn/generate-credentials/), set `ASTRA_TURN_KEY_ID` and `ASTRA_TURN_API_TOKEN` as secret environment variables on the Render web service. Astra issues four-hour browser credentials to an authenticated host or a guest with an active room key. Chat and media still use WebRTC, with TURN relaying encrypted traffic when a direct route fails.

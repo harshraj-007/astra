@@ -12,6 +12,11 @@ const cookieName = "astra_access";
 const sessionLifetime = 8 * 60 * 60;
 const sessions = new Map();
 const attempts = new Map();
+const activeHosts = new Map();
+const relayAttempts = new Map();
+const roomPeerPattern = /^astra-observatory-astra-[0-9a-f]{12}$/i;
+const turnKeyId = process.env.ASTRA_TURN_KEY_ID;
+const turnToken = process.env.ASTRA_TURN_API_TOKEN;
 const windowMs = 15 * 60 * 1000;
 
 let hostCode = process.env.ASTRA_HOST_CODE;
@@ -55,8 +60,10 @@ setInterval(() => {
   for (const [token, expires] of sessions) {
     if (expires <= now) sessions.delete(token);
   }
-  for (const [address, attempt] of attempts) {
-    if (attempt.expires <= now) attempts.delete(address);
+  for (const counters of [attempts, relayAttempts]) {
+    for (const [key, attempt] of counters) {
+      if (attempt.expires <= now) counters.delete(key);
+    }
   }
 }, windowMs).unref();
 
@@ -117,29 +124,92 @@ app.delete("/api/atlas/access", (request, response) => {
   response.sendStatus(204);
 });
 
-app.use(
-  "/signal",
-  ExpressPeerServer(server, {
-    path: "/",
-    allow_discovery: false,
-    createWebSocketServer(options) {
-      return new WebSocketServer({
-        ...options,
-        verifyClient({ req }) {
-          if (!sameOrigin(req)) return false;
-          const id = new URL(req.url, "http://localhost").searchParams.get(
-            "id",
-          );
-          if (/^astra-observatory-astra-[0-9a-f]{12}$/i.test(id || ""))
-            return canHost(req);
-          return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(
-            id || "",
-          );
+app.post(
+  "/api/atlas/ice",
+  express.json({ limit: "1kb" }),
+  async (request, response) => {
+    response.set("Cache-Control", "no-store");
+    const peerId = request.body?.peerId;
+    if (
+      !sameOrigin(request) ||
+      typeof peerId !== "string" ||
+      !roomPeerPattern.test(peerId)
+    ) {
+      return response.sendStatus(404);
+    }
+    if (!turnKeyId || !turnToken) return response.sendStatus(204);
+    if (!canHost(request) && !activeHosts.has(peerId))
+      return response.sendStatus(404);
+
+    const now = Date.now();
+    let attempt = relayAttempts.get(peerId);
+    if (!attempt || attempt.expires <= now) {
+      attempt = { count: 0, expires: now + windowMs };
+      relayAttempts.set(peerId, attempt);
+    }
+    if (++attempt.count > 20) return response.sendStatus(429);
+
+    try {
+      const upstream = await fetch(
+        "https://rtc.live.cloudflare.com/v1/turn/keys/" +
+          encodeURIComponent(turnKeyId) +
+          "/credentials/generate-ice-servers",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + turnToken,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ttl: 14400 }),
+          signal: AbortSignal.timeout(5000),
         },
-      });
-    },
-  }),
+      );
+      if (!upstream.ok) return response.sendStatus(503);
+      const { iceServers } = await upstream.json();
+      if (!Array.isArray(iceServers) || !iceServers.length)
+        return response.sendStatus(503);
+      const servers = iceServers
+        .map((server) => ({
+          ...server,
+          urls: (Array.isArray(server.urls)
+            ? server.urls
+            : [server.urls]
+          ).filter(
+            (url) => typeof url === "string" && !/:53(?:\?|$)/.test(url),
+          ),
+        }))
+        .filter((server) => server.urls.length);
+      response.json({ iceServers: servers });
+    } catch {
+      response.sendStatus(503);
+    }
+  },
 );
+
+const peerServer = ExpressPeerServer(server, {
+  path: "/",
+  allow_discovery: false,
+  createWebSocketServer(options) {
+    return new WebSocketServer({
+      ...options,
+      verifyClient({ req }) {
+        if (!sameOrigin(req)) return false;
+        const id = new URL(req.url, "http://localhost").searchParams.get("id");
+        if (roomPeerPattern.test(id || "")) return canHost(req);
+        return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id || "");
+      },
+    });
+  },
+});
+peerServer.on("connection", (client) => {
+  if (roomPeerPattern.test(client.getId()))
+    activeHosts.set(client.getId(), client);
+});
+peerServer.on("disconnect", (client) => {
+  if (activeHosts.get(client.getId()) === client)
+    activeHosts.delete(client.getId());
+});
+app.use("/signal", peerServer);
 app.use(express.static(path.join(__dirname, "dist")));
 const port = Number(process.env.PORT || 4174);
 server.listen(port, () =>

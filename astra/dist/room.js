@@ -86,6 +86,7 @@
         <div class="ar-heading">
           <h1 id="ar-title">Waiting room</h1>
           <p data-status role="status">Connecting…</p>
+          <button type="button" data-retry hidden>Retry connection</button>
         </div>
         <div class="ar-grid">
           <section class="ar-call" aria-label="Call">
@@ -113,7 +114,7 @@
             <div class="ar-side">
               <section id="ar-invite" aria-label="Invite" data-invite>
                 <h2>Room key</h2>
-                <div class="ar-key"><code>${code}</code><button type="button" data-copy>Copy key</button></div>
+                <div class="ar-key"><code>${code}</code><button type="button" data-copy disabled>Copy key</button></div>
                 <p>Enter this key in the atlas search to join.</p>
               </section>
               <section id="ar-chat" aria-label="Chat" data-chat hidden>
@@ -175,6 +176,8 @@
       friendReady = false,
       ended = false,
       admitted = false;
+    let connecting = false,
+      relayAvailable = false;
     let mic,
       cam,
       screen,
@@ -366,6 +369,7 @@
         }
       };
     function roomStatus() {
+      $("retry").hidden = true;
       renderStage();
       status(
         entered
@@ -542,21 +546,37 @@
       if (host && player.getPlayerState() === 1) player.pauseVideo();
       else player.playVideo();
     };
+    function retryMessage(message) {
+      status(message);
+      $("retry").hidden = false;
+      if (!entered && (!host || !peer?.open)) $("enter").disabled = true;
+    }
+
+    function directJoinMessage() {
+      return relayAvailable
+        ? "The room was found, but the call connection failed. Retry the connection."
+        : "The room was found, but the direct connection failed. Retry or try another network.";
+    }
+
     function bind(channel) {
+      if (!channel) {
+        retryMessage("Could not start joining the room. Retry the connection.");
+        return;
+      }
       conn = channel;
-      const timeout = setTimeout(() => {
-        if (!channel.open) {
-          channel.close();
-          if (conn === channel) {
-            conn = null;
-            status(
-              host
-                ? "Guest connection timed out. Share your key to retry."
-                : "Connection timed out. Return to the atlas and retry.",
-            );
-          }
-        }
-      }, 18000);
+      function failJoin() {
+        if (ended || conn !== channel || channel.open) return;
+        conn = null;
+        admitted = false;
+        channel.close();
+        if (host) {
+          roomStatus();
+          status(
+            "Your friend could not connect. They can retry with the same key.",
+          );
+        } else retryMessage(directJoinMessage());
+      }
+      const timeout = setTimeout(failJoin, 25000);
       channel.on("open", () => {
         clearTimeout(timeout);
         if (host) {
@@ -567,13 +587,17 @@
       channel.on("data", (p) => {
         if (!p || typeof p !== "object") return;
         if (!host && p.kind === "full") {
-          status("This room already has two friends.");
+          retryMessage(
+            "This room already has two friends. Retry once a spot opens.",
+          );
           return;
         }
         if (!host && p.kind === "welcome") {
           admitted = true;
           $("enter").disabled = false;
+          $("copy").disabled = false;
           roomStatus();
+          if (entered) send({ kind: "ready" });
         }
         if (p.kind === "ready" && (host || admitted)) {
           friendReady = true;
@@ -630,93 +654,200 @@
         } else if (admitted) {
           cleanup();
         } else if (!$("status").textContent.includes("already"))
-          status("Room unavailable. Return to the atlas and retry.");
+          retryMessage(
+            "The room connection closed. Keep the host tab open and retry.",
+          );
       });
-      channel.on("error", () =>
-        status("Connection interrupted. Return to the atlas and retry."),
-      );
+      channel.on("error", () => {
+        clearTimeout(timeout);
+        if (!channel.open) failJoin();
+        else status("The room connection was interrupted.");
+      });
     }
-    try {
-      if (!window.Peer)
-        await (peerLibrary ||= loadScript("peerjs.min.js").catch((e) => {
-          peerLibrary = null;
-          throw e;
-        }));
-      if (ended) return;
-      const peerId = "astra-observatory-" + code.toLowerCase();
-      const options = {
-        host: location.hostname,
-        path: "/signal",
-        secure: location.protocol === "https:",
-        port: Number(
-          location.port || (location.protocol === "https:" ? 443 : 80),
-        ),
-      };
-      if (ended) return;
-      peer = host ? new Peer(peerId, options) : new Peer(options);
-      peer.on("open", () => {
-        if (host) {
-          $("enter").disabled = false;
-          roomStatus();
-        } else bind(peer.connect(peerId, { reliable: true }));
-      });
-      peer.on("connection", (channel) => {
-        if (!host || conn) {
-          channel.on("open", () => {
-            channel.send({ kind: "full" });
-            setTimeout(() => channel.close(), 400);
-          });
-          return;
+
+    const peerId = "astra-observatory-" + code.toLowerCase();
+    const dialHost = () => bind(peer.connect(peerId, { reliable: true }));
+    async function loadIceConfig() {
+      try {
+        const response = await fetch("/api/atlas/ice", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ peerId }),
+          signal: AbortSignal.timeout(7000),
+        });
+        if (response.status !== 200) return;
+        const { iceServers } = await response.json();
+        if (Array.isArray(iceServers) && iceServers.length)
+          return { iceServers };
+      } catch {
+        // If the relay is unavailable, let PeerJS try its default ICE servers.
+      }
+    }
+
+    $("retry").onclick = () => {
+      $("retry").hidden = true;
+      status("Reconnecting…");
+      if (peer?.open && !peer.disconnected) {
+        if (host || conn?.open) roomStatus();
+        else {
+          const previous = conn;
+          conn = null;
+          previous?.close();
+          dialHost();
         }
-        bind(channel);
-      });
-      peer.on("call", (call) => {
-        if (!entered || !conn?.open || call.peer !== conn.peer) {
-          call.close();
-          return;
-        }
-        const { source, revision } = call.metadata || {};
-        if (Number.isSafeInteger(revision)) {
-          if (revision < remoteRevision) {
+        return;
+      }
+      if (peer?.disconnected && !peer.destroyed) {
+        peer.reconnect();
+        return;
+      }
+      startPeer();
+    };
+
+    async function startPeer() {
+      if (ended || connecting) return;
+      connecting = true;
+      try {
+        if (!window.Peer)
+          await (peerLibrary ||= loadScript("peerjs.min.js").catch((e) => {
+            peerLibrary = null;
+            throw e;
+          }));
+        if (ended) return;
+        const config = await loadIceConfig();
+        relayAvailable = Boolean(config);
+        if (ended) return;
+        const options = {
+          host: location.hostname,
+          path: "/signal",
+          secure: location.protocol === "https:",
+          port: Number(
+            location.port || (location.protocol === "https:" ? 443 : 80),
+          ),
+          ...(config && { config }),
+        };
+        const previous = peer;
+        peer = null;
+        previous?.destroy();
+        const instance = host ? new Peer(peerId, options) : new Peer(options);
+        peer = instance;
+        setTimeout(() => {
+          if (
+            !ended &&
+            peer === instance &&
+            !instance.open &&
+            $("retry").hidden
+          ) {
+            retryMessage(
+              "The room server hasn’t responded. Retry the connection.",
+            );
+          }
+        }, 15000);
+        instance.on("open", () => {
+          if (peer !== instance || ended) return;
+          if (host) {
+            $("enter").disabled = false;
+            $("copy").disabled = false;
+            roomStatus();
+          } else if (!conn) dialHost();
+        });
+        instance.on("connection", (channel) => {
+          if (ended || peer !== instance) {
+            channel.close();
+            return;
+          }
+          if (host && conn && !conn.open && conn.peer === channel.peer) {
+            const previous = conn;
+            conn = null;
+            previous.close();
+          }
+          if (!host || conn) {
+            channel.on("open", () => {
+              channel.send({ kind: "full" });
+              setTimeout(() => channel.close(), 400);
+            });
+            return;
+          }
+          bind(channel);
+        });
+        instance.on("call", (call) => {
+          if (
+            ended ||
+            peer !== instance ||
+            !entered ||
+            !conn?.open ||
+            call.peer !== conn.peer
+          ) {
             call.close();
             return;
           }
-          remoteRevision = revision;
-        }
-        incoming?.close();
-        incoming = call;
-        call.on("stream", (stream) => {
-          if (
-            ended ||
-            incoming !== call ||
-            (revision && revision < remoteRevision)
-          )
-            return;
-          remoteSource =
-            source === "camera" || source === "screen" ? source : null;
-          remoteEnabled = stream.getVideoTracks().length > 0;
-          $("resume-media").hidden = true;
-          showStream(remoteVideo, stream, remoteSource);
-          playIncomingMedia();
+          const { source, revision } = call.metadata || {};
+          if (Number.isSafeInteger(revision)) {
+            if (revision < remoteRevision) {
+              call.close();
+              return;
+            }
+            remoteRevision = revision;
+          }
+          incoming?.close();
+          incoming = call;
+          call.on("stream", (stream) => {
+            if (
+              ended ||
+              incoming !== call ||
+              (revision && revision < remoteRevision)
+            )
+              return;
+            remoteSource =
+              source === "camera" || source === "screen" ? source : null;
+            remoteEnabled = stream.getVideoTracks().length > 0;
+            $("resume-media").hidden = true;
+            showStream(remoteVideo, stream, remoteSource);
+            playIncomingMedia();
+          });
+          call.on("close", () => {
+            if (incoming !== call) return;
+            $("resume-media").hidden = true;
+            showStream(remoteVideo, null);
+          });
+          call.answer();
         });
-        call.on("close", () => {
-          if (incoming !== call) return;
-          $("resume-media").hidden = true;
-          showStream(remoteVideo, null);
+        instance.on("error", (error) => {
+          if (ended || peer !== instance) return;
+          if (error.type === "peer-unavailable") {
+            const channel = conn;
+            if (!channel?.open) {
+              conn = null;
+              channel?.close();
+            }
+            retryMessage(
+              "Room unavailable. Check the key and keep the host tab open.",
+            );
+          } else if (error.type === "webrtc") {
+            if (!conn?.open) retryMessage(directJoinMessage());
+            else status("The call media connection was interrupted.");
+          } else {
+            if (!instance.open) $("copy").disabled = true;
+            retryMessage(
+              "Lost contact with the room server. Retry the connection.",
+            );
+          }
         });
-        call.answer();
-      });
-      peer.on("error", (err) =>
-        status(
-          err.type === "peer-unavailable"
-            ? "Room unavailable. Check the key and that your host is online."
-            : "Could not connect. Return to the atlas and retry.",
-        ),
-      );
-    } catch {
-      status(
-        "The room service could not load. Check your connection and retry.",
-      );
+        instance.on("disconnected", () => {
+          if (ended || peer !== instance) return;
+          if (host) $("copy").disabled = true;
+          retryMessage(
+            "Lost contact with the room server. Retry the connection.",
+          );
+        });
+      } catch {
+        retryMessage(
+          "The room service could not load. Check your connection and retry.",
+        );
+      } finally {
+        connecting = false;
+      }
     }
+    await startPeer();
   };
 })();
