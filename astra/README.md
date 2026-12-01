@@ -1,0 +1,19 @@
+# Astra
+
+Run `npm ci` and `npm start` in this directory. Open [the local atlas](http://localhost:4174). The Node server serves the atlas and the PeerJS signaling endpoint. Set `PORT` to change the listening port.
+
+## Private hosting
+
+Set a fixed code of 12–128 characters in the server environment as `ASTRA_HOST_CODE` or in a private `.astra-host-code` file in this directory. Use a random code distinct from atlas terms and guest keys. The local workspace already has its own generated code. Run `cat .astra-host-code` in this directory to read it. Keep the file outside the public `dist` folder.
+
+Enter the fixed code in **Search the atlas**. The server verifies it and reveals **Host a room** for the current browser. **Lock controls** ends that session. Host access expires after eight hours or a server restart. Send your friend the generated room key. They type it in the public atlas search to enter. Keep the fixed host code for yourself.
+
+For separate devices, serve the Node app over HTTPS. Preserve the original Host header and support WebSocket upgrades at `/signal`. Restricted networks may need a separately configured TURN relay.
+
+Chat messages travel on a WebRTC data channel. Astra keeps message content in the open room and clears it on disconnect. The server exchanges signaling information. YouTube processes player requests when participants add a video.
+
+## Atlas sources
+
+The archive includes images from the NASA Image and Video Library. Each photo links to its source and credits. Constellation names, star patterns, boundaries, and star positions are bundled from [D3-Celestial](https://github.com/ofrohn/d3-celestial) under its [BSD license](dist/data/d3-celestial-LICENSE.txt). The sky map uses these catalog coordinates.
+
+The immersive sky uses the [4K celestial map from NASA Goddard’s Scientific Visualization Studio](https://svs.gsfc.nasa.gov/3895/). It falls back to catalog stars when WebGL is unavailable. The archive and sky transitions use the bundled Anime.js 4.5.0 build. The fonts are served locally under their accompanying Open Font Licenses.

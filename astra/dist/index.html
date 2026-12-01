@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="An illustrated atlas of the night sky with NASA photographs and constellation charts."
+    />
+    <title>Astra — Photographic atlas of the night sky</title>
+    <link rel="stylesheet" href="fonts/fonts.css" />
+    <link rel="stylesheet" href="atlas.css" />
+    <script type="module" src="atlas.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <a class="brand" href="./" aria-label="Astra home"
+        ><span class="brand-symbol" aria-hidden="true">✳</span> Astra</a
+      >
+      <nav class="views" aria-label="Atlas view">
+        <button id="archive-tab" aria-pressed="true">Archive</button>
+        <button id="sky-tab" aria-pressed="false">Sky map</button>
+      </nav>
+      <form class="search" role="search">
+        <label for="query" class="sr-only">Search the atlas</label>
+        <span class="search-icon" aria-hidden="true"></span>
+        <input
+          id="query"
+          type="search"
+          placeholder="Search the atlas"
+          maxlength="128"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="submit" aria-label="Search" title="Search">Find</button>
+        <p id="search-status" role="status"></p>
+      </form>
+      <div id="private-controls" hidden></div>
+    </header>
+    <main class="atlas">
+      <header class="intro">
+        <h1><span>Atlas of the</span> <em>night sky</em></h1>
+        <p>NASA photography and charts of all 88 constellations.</p>
+        <a class="archive-jump" href="#collection"
+          >Browse the collection <span aria-hidden="true">↓</span></a
+        >
+      </header>
+      <section id="archive" aria-label="Astronomy image archive">
+        <div id="plates"></div>
+        <section id="collection" aria-labelledby="collection-title">
+          <header class="collection-header">
+            <div>
+              <h2 id="collection-title">The collection</h2>
+              <p id="collection-count" role="status"></p>
+            </div>
+            <label
+              >Sort
+              <select id="collection-sort">
+                <option value="default">Archive order</option>
+                <option value="name">Name A–Z</option>
+              </select></label
+            >
+          </header>
+          <nav id="filters" aria-label="Filter archive">
+            <button type="button" data-filter="all" aria-pressed="true">
+              All objects
+            </button>
+            <button type="button" data-filter="worlds" aria-pressed="false">
+              Solar system
+            </button>
+            <button type="button" data-filter="stars" aria-pressed="false">
+              Constellations
+            </button>
+            <button type="button" data-filter="deep" aria-pressed="false">
+              Deep sky
+            </button>
+          </nav>
+          <div id="collection-grid"></div>
+          <button type="button" id="more-objects">Show more</button>
+        </section>
+      </section>
+      <section id="sky" aria-label="Illustrated sky map" hidden>
+        <canvas id="sky-panorama" aria-hidden="true"></canvas>
+        <canvas
+          id="sky-canvas"
+          tabindex="0"
+          role="img"
+          aria-label="Interactive celestial map. Use arrow keys to pan and plus or minus to zoom."
+        ></canvas>
+        <div id="sky-markers"></div>
+        <div class="sky-tools sky-glass">
+          <label
+            ><input type="checkbox" id="sky-figures" checked />
+            Constellations</label
+          >
+          <label
+            ><input type="checkbox" id="sky-boundaries" /> Boundaries</label
+          >
+          <button type="button" id="sky-reset">Reset view</button>
+          <button type="button" id="sky-fullscreen" hidden>Full screen</button>
+        </div>
+        <div class="sky-index sky-glass">
+          <output id="sky-position" aria-label="Sky coordinates"></output>
+          <label class="sr-only" for="sky-jump">Find a constellation</label>
+          <select id="sky-jump">
+            <option value="">Find a constellation</option>
+          </select>
+          <div class="sky-zoom">
+            <button type="button" id="sky-out" aria-label="Zoom out">−</button
+            ><button type="button" id="sky-in" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+        <a
+          class="sky-credit"
+          href="https://svs.gsfc.nasa.gov/3895/"
+          target="_blank"
+          rel="noopener"
+          >Sky imagery · NASA SVS</a
+        >
+      </section>
+      <footer class="atlas-footer">
+        <span
+          >Imagery from
+          <a href="https://images.nasa.gov/" target="_blank" rel="noopener"
+            >NASA</a
+          ></span
+        >
+        <span
+          >Star data from
+          <a
+            href="https://github.com/ofrohn/d3-celestial"
+            target="_blank"
+            rel="noopener"
+            >D3-Celestial</a
+          ></span
+        >
+      </footer>
+    </main>
+    <dialog id="details" aria-labelledby="object-title">
+      <button
+        id="close-details"
+        type="button"
+        aria-label="Close field notes"
+        autofocus
+      >
+        ×
+      </button>
+      <div id="field-visual"></div>
+      <div class="field-notes">
+        <p id="object-kind" class="mono"></p>
+        <h2 id="object-title"></h2>
+        <p id="object-copy"></p>
+        <p id="object-coordinates" class="mono" hidden></p>
+        <p id="object-caption"></p>
+        <button id="locate-object" type="button" hidden>
+          Locate in sky map
+        </button>
+        <a id="object-source" target="_blank" rel="noopener"
+          >View source at NASA</a
+        >
+        <details id="film" hidden>
+          <summary>Play NASA’s lunar tour</summary>
+          <video
+            controls
+            preload="none"
+            playsinline
+            aria-label="Tour of the Moon"
+          ></video>
+          <p>
+            NASA’s Scientific Visualization Studio ·
+            <a
+              href="https://svs.gsfc.nasa.gov/4619/"
+              target="_blank"
+              rel="noopener"
+              >Film and credits</a
+            >
+          </p>
+        </details>
+      </div>
+    </dialog>
+  </body>
+</html>
