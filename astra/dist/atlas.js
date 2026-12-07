@@ -321,7 +321,7 @@ function access(options) {
     .catch(() => false);
 }
 let roomScript;
-function launchRoom(code) {
+function launchRoom(code, peerId) {
   roomScript ||= new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.src = "room.js";
@@ -333,7 +333,7 @@ function launchRoom(code) {
     document.head.append(script);
   });
   return roomScript
-    .then(() => window.openRoom(code))
+    .then(() => window.openRoom(code, peerId))
     .then((opened) => {
       if (opened === false) renderAccess(false);
     })
@@ -395,6 +395,31 @@ search.addEventListener("submit", async (event) => {
   if (object) {
     openNotes(object);
     return;
+  }
+  if (/^[a-z]{4}$/i.test(value)) {
+    try {
+      const response = await fetch("/api/atlas/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: value }),
+      });
+      const peerId = response.ok ? (await response.json()).peerId : null;
+      if (revision !== accessRevision || query.value.trim() !== value) return;
+      if (peerId) {
+        query.value = "";
+        await launchRoom(value, peerId);
+        return;
+      }
+      if (response.status === 429) {
+        status.textContent = "Too many searches. Try again in 15 minutes.";
+        return;
+      }
+      if (response.status !== 404) throw new Error("Lookup unavailable");
+    } catch {
+      if (revision === accessRevision && query.value.trim() === value)
+        status.textContent = "Search is unavailable. Please retry.";
+      return;
+    }
   }
   const authorize =
     value.length >= 12 &&

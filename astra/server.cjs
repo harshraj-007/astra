@@ -1,4 +1,5 @@
-const { createHash, randomBytes, timingSafeEqual } = require("node:crypto");
+const { createHash, randomBytes, randomInt, timingSafeEqual } =
+  require("node:crypto");
 const { readFileSync } = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
@@ -13,6 +14,24 @@ const sessionLifetime = 8 * 60 * 60;
 const sessions = new Map();
 const attempts = new Map();
 const activeHosts = new Map();
+const guestKeys = new Map();
+const keysByPeer = new Map();
+const lookupAttempts = new Map();
+// A guest key must never shadow a normal four-letter atlas search.
+const atlasTerms = new Set();
+for (const entry of [
+  ...require("./dist/data/photographs.json"),
+  ...require("./dist/data/constellations.json"),
+]) {
+  for (const term of [entry.name, entry.meaning, entry.code]) {
+    const normalized = (term || "")
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .toUpperCase();
+    for (let i = 0; i + 4 <= normalized.length; i++)
+      atlasTerms.add(normalized.slice(i, i + 4));
+  }
+}
 const relayAttempts = new Map();
 const roomPeerPattern = /^astra-observatory-astra-[0-9a-f]{12}$/i;
 const turnKeyId = process.env.ASTRA_TURN_KEY_ID;
@@ -60,7 +79,7 @@ setInterval(() => {
   for (const [token, expires] of sessions) {
     if (expires <= now) sessions.delete(token);
   }
-  for (const counters of [attempts, relayAttempts]) {
+  for (const counters of [attempts, relayAttempts, lookupAttempts]) {
     for (const [key, attempt] of counters) {
       if (attempt.expires <= now) counters.delete(key);
     }
@@ -123,6 +142,65 @@ app.delete("/api/atlas/access", (request, response) => {
   response.clearCookie(cookieName, { path: "/" });
   response.sendStatus(204);
 });
+
+app.post(
+  "/api/atlas/invite",
+  express.json({ limit: "1kb" }),
+  (request, response) => {
+    response.set("Cache-Control", "no-store");
+    const peerId = request.body?.peerId;
+    if (!sameOrigin(request) || !canHost(request) || !activeHosts.has(peerId))
+      return response.sendStatus(404);
+    let code = keysByPeer.get(peerId);
+    if (!code) {
+      for (let i = 0; i < 32; i++) {
+        const candidate = Array.from({ length: 4 }, () =>
+          String.fromCharCode(65 + randomInt(26)),
+        ).join("");
+        if (!guestKeys.has(candidate) && !atlasTerms.has(candidate)) {
+          code = candidate;
+          break;
+        }
+      }
+      if (!code) return response.sendStatus(503);
+      guestKeys.set(code, peerId);
+      keysByPeer.set(peerId, code);
+    }
+    response.json({ code });
+  },
+);
+
+app.post(
+  "/api/atlas/lookup",
+  express.json({ limit: "1kb" }),
+  (request, response) => {
+    response.set("Cache-Control", "no-store");
+    const code = request.body?.code;
+    if (
+      !sameOrigin(request) ||
+      typeof code !== "string" ||
+      !/^[a-z]{4}$/i.test(code)
+    )
+      return response.sendStatus(404);
+    const address =
+      (process.env.RENDER &&
+        request.headers["x-forwarded-for"]?.split(",").at(-1)?.trim()) ||
+      request.socket.remoteAddress;
+    const now = Date.now();
+    let attempt = lookupAttempts.get(address);
+    if (!attempt || attempt.expires <= now) {
+      attempt = { count: 0, expires: now + windowMs };
+      lookupAttempts.set(address, attempt);
+    }
+    if (attempt.count >= 30) return response.sendStatus(429);
+    const peerId = guestKeys.get(code.toUpperCase());
+    if (!peerId) {
+      attempt.count++;
+      return response.sendStatus(404);
+    }
+    response.json({ peerId });
+  },
+);
 
 app.post(
   "/api/atlas/ice",
@@ -206,8 +284,12 @@ peerServer.on("connection", (client) => {
     activeHosts.set(client.getId(), client);
 });
 peerServer.on("disconnect", (client) => {
-  if (activeHosts.get(client.getId()) === client)
-    activeHosts.delete(client.getId());
+  const id = client.getId();
+  if (activeHosts.get(id) === client) {
+    activeHosts.delete(id);
+    guestKeys.delete(keysByPeer.get(id));
+    keysByPeer.delete(id);
+  }
 });
 app.use("/signal", peerServer);
 app.use(express.static(path.join(__dirname, "dist")));

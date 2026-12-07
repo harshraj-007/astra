@@ -6,7 +6,7 @@ Run `npm ci` and `npm start` in this directory. Open [the local atlas](http://lo
 
 Set a fixed code of 12–128 characters in the server environment as `ASTRA_HOST_CODE` or in a private `.astra-host-code` file in this directory. Use a random code distinct from atlas terms and guest keys. The local workspace already has its own generated code. Run `cat .astra-host-code` in this directory to read it. Keep the file outside the public `dist` folder.
 
-Enter the fixed code in **Search the atlas**. The server verifies it and reveals **Host a room** for the current browser. **Lock controls** ends that session. Host access expires after eight hours or a server restart. Send your friend the generated room key. They type it in the public atlas search to enter. Keep the fixed host code for yourself.
+Enter the fixed code in **Search the atlas**. The server verifies it and reveals **Host a room** for the current browser. **Lock controls** ends that session. Host access expires after eight hours or a server restart. Share the four-letter guest key with your friend. They can type it in the atlas search in either uppercase or lowercase. Keep the host room open while they join. Keep the fixed host code for yourself.
 
 For separate devices, serve the Node app over HTTPS. Preserve the original Host header and support WebSocket upgrades at `/signal`. Restricted networks may need a separately configured TURN relay.
 

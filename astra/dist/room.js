@@ -48,7 +48,7 @@
       return "";
     }
   }
-  window.openRoom = async (input) => {
+  window.openRoom = async (input, resolvedPeerId) => {
     if (active || starting) return;
     const host = !input;
     if (host) {
@@ -62,15 +62,15 @@
         starting = false;
       }
     }
-    const code = host
-      ? "ASTRA-" +
+    let code = host ? "" : String(input).trim().toUpperCase();
+    if (!host && !/^(?:[A-Z]{4}|ASTRA-[0-9A-F]{12})$/.test(code)) return;
+    const peerId = host
+      ? "astra-observatory-astra-" +
         Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) =>
           b.toString(16).padStart(2, "0"),
-        )
-          .join("")
-          .toUpperCase()
-      : String(input).trim().toUpperCase();
-    if (!/^ASTRA-[0-9A-F]{12}$/.test(code)) return;
+        ).join("")
+      : resolvedPeerId || "astra-observatory-" + code.toLowerCase();
+    if (!/^astra-observatory-astra-[0-9a-f]{12}$/.test(peerId)) return;
     const dialog = document.createElement("dialog");
     dialog.className = "astra-room";
     dialog.setAttribute("aria-labelledby", "ar-title");
@@ -114,7 +114,7 @@
             <div class="ar-side">
               <section id="ar-invite" aria-label="Invite" data-invite>
                 <h2>Room key</h2>
-                <div class="ar-key"><code>${code}</code><button type="button" data-copy disabled>Copy key</button></div>
+                <div class="ar-key"><code>${code || "…"}</code><button type="button" data-copy disabled>Copy key</button></div>
                 <p>Enter this key in the atlas search to join.</p>
               </section>
               <section id="ar-chat" aria-label="Chat" data-chat hidden>
@@ -665,7 +665,27 @@
       });
     }
 
-    const peerId = "astra-observatory-" + code.toLowerCase();
+    async function registerInvite(instance) {
+      try {
+        const response = await fetch("/api/atlas/invite", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ peerId }),
+        });
+        if (!response.ok) throw new Error("Invite unavailable");
+        const invite = await response.json();
+        if (!/^[A-Z]{4}$/.test(invite.code)) throw new Error("Invalid key");
+        if (ended || peer !== instance || !instance.open) return;
+        code = invite.code;
+        dialog.querySelector(".ar-key code").textContent = code;
+        $("enter").disabled = false;
+        $("copy").disabled = false;
+        roomStatus();
+      } catch {
+        if (!ended && peer === instance)
+          retryMessage("Could not get a room key. Retry the connection.");
+      }
+    }
     const dialHost = () => bind(peer.connect(peerId, { reliable: true }));
     async function loadIceConfig() {
       try {
@@ -688,7 +708,8 @@
       $("retry").hidden = true;
       status("Reconnecting…");
       if (peer?.open && !peer.disconnected) {
-        if (host || conn?.open) roomStatus();
+        if (host) registerInvite(peer);
+        else if (conn?.open) roomStatus();
         else {
           const previous = conn;
           conn = null;
@@ -746,9 +767,7 @@
         instance.on("open", () => {
           if (peer !== instance || ended) return;
           if (host) {
-            $("enter").disabled = false;
-            $("copy").disabled = false;
-            roomStatus();
+            registerInvite(instance);
           } else if (!conn) dialHost();
         });
         instance.on("connection", (channel) => {
@@ -835,7 +854,11 @@
         });
         instance.on("disconnected", () => {
           if (ended || peer !== instance) return;
-          if (host) $("copy").disabled = true;
+          if (host) {
+            $("copy").disabled = true;
+            $("enter").disabled = true;
+            dialog.querySelector(".ar-key code").textContent = "…";
+          }
           retryMessage(
             "Lost contact with the room server. Retry the connection.",
           );
