@@ -26,3 +26,10 @@
   font-display: swap;
   src: url("instrument-sans-normal.woff2") format("woff2");
 }
+@font-face {
+  font-family: "Audiowide";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("audiowide-regular.ttf") format("truetype");
+}

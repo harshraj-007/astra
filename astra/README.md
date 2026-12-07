@@ -12,6 +12,8 @@ For separate devices, serve the Node app over HTTPS. Preserve the original Host 
 
 Chat messages travel on a WebRTC data channel. Astra keeps message content in the open room and clears it on disconnect. The server exchanges signaling information. YouTube processes player requests when participants add a video.
 
+The Chill Area reuses credited NASA photos from the archive. Its optional Nebula flight scene uses a short, silent loop cut from the supplied *Flight through 100 nebulae* video. Scene selection applies to the current browser. Audiowide is bundled under its [Open Font License](dist/fonts/audiowide-OFL.txt).
+
 ## Atlas sources
 
 The archive includes images from the NASA Image and Video Library. Each photo links to its source and credits. Constellation names, star patterns, boundaries, and star positions are bundled from [D3-Celestial](https://github.com/ofrohn/d3-celestial) under its [BSD license](dist/data/d3-celestial-LICENSE.txt). The sky map uses these catalog coordinates.
