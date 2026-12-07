@@ -10,7 +10,6 @@
     <title>Astra — Photographic atlas of the night sky</title>
     <link rel="stylesheet" href="fonts/fonts.css" />
     <link rel="stylesheet" href="atlas.css" />
-    <link rel="stylesheet" href="room.css" />
     <script type="module" src="atlas.js"></script>
   </head>
   <body>
@@ -39,41 +38,45 @@
       <div id="private-controls" hidden></div>
     </header>
     <main class="atlas">
+      <header class="intro">
+        <h1><span>Atlas of the</span> <em>night sky</em></h1>
+        <p>NASA photography and charts of all 88 constellations.</p>
+        <a class="archive-jump" href="#collection"
+          >Browse the collection <span aria-hidden="true">↓</span></a
+        >
+      </header>
       <section id="archive" aria-label="Astronomy image archive">
-        <div id="plates" role="group" aria-label="Featured photographs and constellation charts"></div>
+        <div id="plates"></div>
         <section id="collection" aria-labelledby="collection-title">
           <header class="collection-header">
-            <h1 id="collection-title">Atlas of the <em>night sky</em></h1>
-            <p>NASA photography and charts of all 88 constellations.</p>
-          </header>
-          <div class="collection-tools">
-            <nav id="filters" aria-label="Filter archive">
-              <button type="button" data-filter="all" aria-pressed="true">
-                All objects
-              </button>
-              <button type="button" data-filter="worlds" aria-pressed="false">
-                Solar system
-              </button>
-              <button type="button" data-filter="stars" aria-pressed="false">
-                Constellations
-              </button>
-              <button type="button" data-filter="deep" aria-pressed="false">
-                Deep sky
-              </button>
-            </nav>
-            <label class="collection-sort">
-              <span class="sr-only">Sort the collection</span>
+            <div>
+              <h2 id="collection-title">The collection</h2>
+              <p id="collection-count" role="status"></p>
+            </div>
+            <label
+              >Sort
               <select id="collection-sort">
                 <option value="default">Archive order</option>
                 <option value="name">Name A–Z</option>
-              </select>
-            </label>
-          </div>
+              </select></label
+            >
+          </header>
+          <nav id="filters" aria-label="Filter archive">
+            <button type="button" data-filter="all" aria-pressed="true">
+              All objects
+            </button>
+            <button type="button" data-filter="worlds" aria-pressed="false">
+              Solar system
+            </button>
+            <button type="button" data-filter="stars" aria-pressed="false">
+              Constellations
+            </button>
+            <button type="button" data-filter="deep" aria-pressed="false">
+              Deep sky
+            </button>
+          </nav>
           <div id="collection-grid"></div>
-          <div class="collection-end">
-            <p id="collection-count" role="status"></p>
-            <button type="button" id="more-objects">Show more</button>
-          </div>
+          <button type="button" id="more-objects">Show more</button>
         </section>
       </section>
       <section id="sky" aria-label="Illustrated sky map" hidden>

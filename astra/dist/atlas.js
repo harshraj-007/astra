@@ -23,7 +23,7 @@ const knownNotes = {
 const featuredCharts = {
   Cas: { placement: [10, 57, 23, 1.03, 8, 15], paper: "#dcd0aa" },
   Lyr: { placement: [77, 2, 19, 0.85, -8, 7], paper: "#233637" },
-  Cyg: { placement: [44, 18, 25, 0.84, -8, 7], paper: "#513929" },
+  Cyg: { placement: [44, 18, 25, 0.84, -4, 7], paper: "#513929" },
   Ori: { placement: [2, 3, 17, 0.9, 6, 3], paper: "#26302c" },
 };
 let catalog = [];
@@ -136,7 +136,7 @@ function plateVisual(object, fullSize = false, featured = false) {
   if (!object.image) return constellationChart(object, fullSize);
   const photo = new Image();
   photo.loading = featured || fullSize ? "eager" : "lazy";
-  if (!featured) photo.decoding = "async";
+  photo.decoding = "async";
   photo.src = "media/" + object.image + ".jpg";
   photo.alt = fullSize ? object.caption : "";
   return photo;
@@ -168,6 +168,7 @@ function showSky(show) {
   document.body.dataset.view = show ? "sky" : "archive";
   archive.hidden = show;
   sky.hidden = !show;
+  select(".intro").hidden = show;
   select(".atlas-footer").hidden = show;
   select("#archive-tab").setAttribute("aria-pressed", String(!show));
   select("#sky-tab").setAttribute("aria-pressed", String(show));
@@ -230,10 +231,10 @@ details.addEventListener("close", () => video.pause());
 select("#close-details").addEventListener("click", () => details.close());
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-for (const object of catalog.filter((entry) => entry.placement)) {
+const featured = catalog.filter((object) => object.placement);
+for (const object of featured) {
   const [left, top, width, ratio, tilt, layer] = object.placement;
   const plate = document.createElement("button");
-  plate.type = "button";
   plate.className = "plate";
   plate.dataset.object = object.image || object.code;
   plate.style.cssText = `--left:${left}%;--top:${top}%;--width:${width}%;--ratio:${ratio};--tilt:${tilt}deg;--layer:${layer}`;
@@ -244,19 +245,20 @@ for (const object of catalog.filter((entry) => entry.placement)) {
   plate.addEventListener("click", () => openNotes(object));
   plates.append(plate);
 }
-function reveal(tiles) {
-  if (reducedMotion.matches || !tiles.length) return;
-  animate(tiles, {
-    opacity: [0.65, 1],
-    duration: 490,
-    delay: stagger(24),
+
+if (!reducedMotion.matches && plates.children.length) {
+  animate(plates.children, {
+    opacity: [0, 1],
+    duration: 560,
+    delay: stagger(26),
     ease: "outCubic",
     onComplete() {
-      for (const tile of tiles) tile.style.removeProperty("opacity");
+      for (const plate of plates.children) {
+        plate.style.removeProperty("opacity");
+      }
     },
   });
 }
-reveal([...plates.children]);
 
 const collection = select("#collection-grid");
 const sort = select("#collection-sort");
@@ -278,7 +280,6 @@ function showMore() {
     tile.addEventListener("click", () => openNotes(object));
     collection.append(tile);
   }
-  reveal(Array.from(collection.children).slice(displayed));
   displayed += page.length;
   more.hidden = displayed >= collectionEntries.length;
   if (catalog.length)
@@ -301,6 +302,8 @@ filters.addEventListener("click", (event) => {
   currentFilter = button.dataset.filter;
   for (const control of filters.querySelectorAll("button"))
     control.setAttribute("aria-pressed", String(control === button));
+  select("#collection-title").textContent =
+    currentFilter === "all" ? "The collection" : button.textContent.trim();
   resetCollection();
 });
 sort.addEventListener("change", resetCollection);

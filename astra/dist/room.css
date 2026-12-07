@@ -1,136 +1,110 @@
 dialog.astra-room {
-  --room-panel: #111521bd;
-  --room-edge: #d0dcff2b;
-  --room-muted: #c5c5d0;
   position: fixed;
   inset: 0;
   margin: 0;
   padding: 0;
-  width: 100%;
+  width: 100vw;
   height: 100dvh;
   max-width: none;
   max-height: none;
   overflow: auto;
   border: 0;
-  background: #0b0d15;
+  background: var(--ink);
   color: var(--paper);
 }
-.ar-atmosphere {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  background: #101522 url("media/carina.jpg") center / cover;
-  transition: opacity 420ms ease;
-}
-.ar-atmosphere[data-scene="lagoon"] { background-image: url("media/lagoon.jpg"); }
-.ar-atmosphere[data-scene="whirlpool"] { background-image: url("media/whirlpool.jpg"); }
-.ar-atmosphere::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(180deg, #090a15cf, transparent 32%, #090a1345 58%, #090a15ec),
-    linear-gradient(90deg, #06081425 35%, #06081491);
-}
-.ar-atmosphere video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  visibility: hidden;
-}
-.ar-atmosphere[data-scene="flight"] {
-  background-image: url("media/nebula-flight.jpg");
-}
-.ar-atmosphere[data-scene="flight"] video { visibility: visible; }
-.ar-live .ar-atmosphere { opacity: 0.16; }
-
 .ar-shell {
-  position: relative;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  min-height: 440px;
-  height: 100%;
-  padding: clamp(12px, 2vw, 32px);
-  padding-bottom: max(clamp(12px, 2vw, 32px), env(safe-area-inset-bottom));
-  gap: clamp(10px, 1.6vw, 24px);
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 20px clamp(18px, 4vw, 64px) 48px;
 }
-.ar-top,
-.ar-heading,
-.ar-top-actions {
+.ar-top {
   display: flex;
   align-items: center;
-  gap: clamp(8px, 1.1vw, 16px);
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 15px;
+  border-bottom: 1px solid var(--rule);
 }
-.ar-top { justify-content: space-between; }
-.ar-top-actions { flex-shrink: 0; gap: 6px; }
-.ar-heading { min-width: 0; }
 .ar-brand {
+  font: 32px/0.9 var(--serif);
+  letter-spacing: -0.055em;
+}
+.ar-brand span {
   color: var(--accent);
-  font: clamp(22px, 3vw, 40px)/1 var(--sans);
-  text-shadow: 0 0 28px #e3c38c6b;
+  font: 22px/1 system-ui;
+  margin-right: 3px;
+  vertical-align: 10%;
+}
+.ar-heading {
+  padding: clamp(22px, 4vw, 47px) 0 20px;
 }
 .ar-heading h1,
 .ar-shell h2 {
-  margin: 0;
+  font-family: var(--serif);
   font-weight: 400;
+  margin: 0;
+  letter-spacing: -0.05em;
 }
 .ar-heading h1 {
-  font: 400 clamp(1rem, 2vw, 1.65rem)/1.2 "Audiowide", var(--sans);
+  font-size: clamp(40px, 5.5vw, 74px);
+  line-height: 1;
 }
-.ar-heading p {
-  margin: 4px 0 0;
-  color: var(--room-muted);
-  font-size: 0.8rem;
+.ar-shell h2 {
+  font-size: 27px;
+  line-height: 1;
 }
-.ar-heading button { margin-top: 6px; }
-.ar-shell h2 { font: 400 1.85rem/1.12 var(--serif); }
-
+.ar-shell p {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
 .ar-grid {
   display: grid;
-  min-height: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.36fr);
-  gap: clamp(10px, 1.4vw, 20px);
-  transition: grid-template-columns 420ms cubic-bezier(.23,.68,.24,1);
+  grid-template-columns: minmax(0, 1fr) minmax(0, clamp(245px, 30%, 360px));
+  gap: clamp(14px, 2.4vw, 34px);
+  align-items: start;
 }
-.ar-entered:not(.ar-live) .ar-grid {
-  grid-template-columns: minmax(0, 1fr) minmax(17rem, 0.8fr);
+.ar-call {
+  min-width: 0;
 }
-.ar-sidebar-closed .ar-grid,
-.ar-entered.ar-sidebar-closed:not(.ar-live) .ar-grid {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0fr);
-  gap: 0;
-}
-.ar-call, .ar-stage { min-height: 0; min-width: 0; }
 .ar-stage {
   position: relative;
   isolation: isolate;
   display: grid;
   place-items: center;
-  width: 100%;
-  height: 100%;
   overflow: hidden;
-  border: 1px solid transparent;
-  border-radius: clamp(12px, 1.5vw, 22px);
-  transition: background-color 300ms ease, border-color 300ms ease;
+  width: 100%;
+  max-height: 69dvh;
+  aspect-ratio: 1.68;
+  border: 1px solid var(--rule);
+  background-color: #111310;
+  background-image:
+    radial-gradient(circle at center, #34332950, transparent 58%),
+    radial-gradient(#a6a28c4f 1px, transparent 1px);
+  background-size:
+    auto,
+    19px 19px;
 }
-.ar-live .ar-stage {
-  background: #070911;
-  border-color: var(--room-edge);
+.ar-empty {
+  display: grid;
+  justify-items: center;
+  gap: 11px;
 }
 .ar-empty p {
-  margin: 0;
-  font: 0.75rem var(--mono);
-  color: var(--paper);
-  text-shadow: 0 1px 9px #000, 0 1px 18px #000;
+  font: 0.82rem var(--mono);
 }
-.ar-entered .ar-empty { opacity: 0; }
 .ar-stage video {
-  visibility: hidden;
+  opacity: 0;
   pointer-events: none;
 }
-.ar-stage video[data-ready] { visibility: visible; }
-.ar-stage video[data-source="camera"] { transform: scaleX(-1); }
+.ar-stage video[data-ready] {
+  opacity: 1;
+}
+.ar-stage video[data-source="camera"] {
+  transform: scaleX(-1);
+}
+.ar-stage video[data-other] {
+  z-index: 1;
+}
 .ar-stage video[data-other],
 .ar-stage:not([data-remote-ready]) video[data-self] {
   position: absolute;
@@ -140,181 +114,147 @@ dialog.astra-room {
   max-height: none;
   object-fit: contain;
   border: 0;
-  background: #070911;
+  background: #0c0c0b;
 }
 .ar-stage video[data-self] {
-  z-index: 1;
+  z-index: 2;
   position: absolute;
-  bottom: clamp(7px, 1.3vw, 20px);
-  right: clamp(7px, 1.3vw, 20px);
-  width: min(26%, 290px);
-  max-height: 38%;
+  bottom: 12px;
+  right: 12px;
+  width: 27%;
+  height: auto;
+  max-height: 40%;
   object-fit: contain;
-  border: 1px solid #e5e5ff52;
-  border-radius: clamp(6px, 1vw, 14px);
-  background: #070911;
+  border: 1px solid #6c6b5a;
+  background: #0c0c0b;
 }
-
-.ar-shell button,
-.ar-shell input,
-.ar-shell select {
-  min-height: 42px;
-  color: var(--paper);
-  font: 0.85rem/1.25 var(--sans);
-}
-.ar-shell button,
-.ar-shell select {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 7px 12px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: #d4ddff0e;
-  transition: background-color 180ms ease, color 180ms ease;
-}
-.ar-shell button:hover,
-.ar-shell select:hover { background: #d4ddff28; }
-.ar-shell button:disabled { opacity: 0.53; cursor: default; }
-.ar-shell button svg {
-  width: 19px;
-  height: 19px;
-  flex: 0 0 auto;
-}
-.ar-top-actions button {
-  background: #0b1015a8;
-  border-color: var(--room-edge);
-}
-
-.ar-shell aside {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  border: 1px solid var(--room-edge);
-  border-radius: clamp(12px, 1.5vw, 22px);
-  background: linear-gradient(155deg, #202b426e, #0a0d17c4 64%), var(--room-panel);
-  backdrop-filter: blur(19px);
-  overflow: hidden;
-}
-.ar-shell aside p { font-size: 0.85rem; color: var(--room-muted); }
-.ar-side {
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  padding: clamp(12px, 1.55vw, 25px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-color: #c5c5d05c transparent;
-}
-.ar-side section > p { margin: 10px 0 0; }
-.ar-shell .ar-tabs {
-  display: flex;
-  gap: 5px;
-  padding: 9px 10px 0;
-}
-.ar-shell .ar-tabs button {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 4px;
-  border-color: transparent;
-  color: var(--room-muted);
-  background: transparent;
-}
-.ar-shell .ar-tabs button[aria-pressed="true"] {
-  background: #d6e2ff1b;
-  border-color: #e0e7ff21;
-  color: #fff6e2;
-}
-.ar-chat-empty {
-  grid-area: 1 / 1;
-  place-self: center;
-  text-align: center;
-  pointer-events: none;
-  font-family: var(--mono);
-}
-.ar-side [data-chat] {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto;
-  gap: 8px;
-  min-height: 0;
-  height: 100%;
-}
-.ar-messages {
-  grid-area: 1 / 1;
-  display: flex;
-  flex-direction: column;
-  align-items: start;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  overscroll-behavior: contain;
-  scrollbar-color: #c5c5d05c transparent;
-}
-.ar-messages p {
-  width: fit-content;
-  max-width: min(90%, 52ch);
-  margin: 0 0 8px;
-  border-radius: 4px 12px 12px;
-  padding: 8px 11px;
-  background: #c9d9fc15;
-  color: var(--paper);
-  white-space: pre-wrap;
-}
-.ar-messages strong { color: var(--accent); }
-.ar-messages p:first-child { margin-top: auto; }
-.ar-messages p.ar-own-message {
-  align-self: end;
-  border-radius: 12px 4px 12px 12px;
-  background: #e3c38c23;
-}
-.ar-side p.ar-ephemeral { margin: 0; font-size: 0.71rem; }
-.ar-key,
 .ar-controls,
 .ar-shell form {
   display: flex;
   flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+.ar-shell button,
+.ar-shell input {
+  min-height: 44px;
+  font: 0.875rem/1.25 var(--sans);
+  border: 1px solid #666557;
+  padding: 8px 11px;
+}
+.ar-shell button {
+  background: #22231f;
+  color: var(--paper);
+}
+.ar-shell button:hover,
+.ar-shell button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ar-shell button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ar-shell button.ar-primary {
+  background: var(--accent);
+  color: #161716;
+  border-color: var(--accent);
+  margin-left: auto;
+}
+.ar-shell aside {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid #87877954;
+  background: rgba(31, 32, 27, 0.75);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.ar-side {
+  min-width: 0;
+  padding: clamp(12px, 1.7vw, 22px);
+}
+.ar-entered .ar-side {
+  max-height: max(240px, calc(100dvh - 232px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #666557 transparent;
+}
+.ar-shell aside p {
+  font-size: 0.85rem;
+}
+.ar-key {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 11px;
 }
 .ar-shell code {
   color: var(--accent);
-  font: 1.1rem/1.3 var(--mono);
-  letter-spacing: 0.12em;
+  font: 0.88rem var(--mono);
   overflow-wrap: anywhere;
 }
-.ar-shell form { flex-wrap: nowrap; }
-.ar-shell [data-message] { margin: 0; }
-.ar-shell input:not([type="range"]) {
-  flex: 1;
+.ar-shell form {
+  flex-wrap: nowrap;
+}
+.ar-shell input {
   min-width: 0;
   width: 100%;
-  padding: 8px 13px;
-  border: 1px solid var(--room-edge);
-  border-radius: 12px;
-  background: #07091270;
+  background: #111310;
+  color: var(--paper);
+  flex: 1;
 }
-.ar-shell [data-message] button {
-  width: 44px;
+.ar-shell .ar-tabs {
+  display: flex;
+  gap: 4px 18px;
+  flex-wrap: wrap;
+  padding-inline: clamp(12px, 1.7vw, 22px);
+  border-bottom: 1px solid var(--rule);
+}
+.ar-shell .ar-tabs button {
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
   padding: 0;
-  background: var(--accent);
-  color: #1b1310;
+  min-height: 44px;
+  color: var(--muted);
+}
+.ar-shell .ar-tabs button[aria-pressed="true"] {
+  color: var(--paper);
+  border-color: var(--accent);
+}
+.ar-messages {
+  min-height: 112px;
+  max-height: 240px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  background: radial-gradient(#94917b40 1px, transparent 1px) #141613;
+  background-size: 23px 23px;
+}
+.ar-messages p {
+  color: var(--paper);
+}
+.ar-messages strong {
+  color: var(--accent);
 }
 .ar-shell ol {
   max-height: 110px;
   overflow: auto;
   padding-left: 23px;
-  color: var(--room-muted);
+  color: var(--muted);
 }
 .ar-shell ol:empty,
-[data-musicstatus]:empty { display: none; }
+[data-musicstatus]:empty {
+  display: none;
+}
 .ar-shell iframe {
   display: block;
   width: 100%;
   min-height: 200px;
   border: 0;
-  border-radius: 10px;
 }
 .ar-shell label[data-volume] {
   display: flex;
@@ -323,91 +263,35 @@ dialog.astra-room {
   margin-top: 8px;
 }
 .ar-shell input[type="range"] {
-  min-width: 0;
-  flex: 1;
   accent-color: var(--accent);
 }
-
-.ar-footer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: end;
-  gap: 10px;
-}
-.ar-devices {
-  grid-column: 2;
+.ar-top-actions {
   display: flex;
+  justify-content: end;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px;
-  padding: 5px;
-  border: 1px solid var(--room-edge);
-  border-radius: 17px;
-  background: #0c111bd9;
-  backdrop-filter: blur(14px);
+  gap: 8px;
 }
-.ar-devices button { padding-inline: 12px; }
-.ar-devices [data-mic][aria-pressed="false"] svg,
-.ar-devices [data-cam][aria-pressed="false"] svg { opacity: 0.7; }
-.ar-devices [aria-pressed="true"] {
-  background: #e3c38c27;
-  border-color: #e3c38c57;
-  color: #ffe0a7;
+.ar-sidebar-closed .ar-grid {
+  grid-template-columns: minmax(0, 1fr);
 }
-.ar-devices button.ar-primary { background: var(--accent); color: #171621; }
-.ar-scenes {
-  grid-column: 1;
-  grid-row: 1;
-  align-self: center;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px 11px;
+.ar-shell [data-invite] h2 {
+  font-size: 30px;
 }
-.ar-scenes :is(select, button) { background: #0b101bd4; }
-.ar-scenes select { max-width: 100%; }
-.ar-scenes a {
-  color: #e1d9cd;
-  font: 0.69rem var(--mono);
-  text-underline-offset: 3px;
-  text-shadow: 0 1px 6px #000;
-}
-
 @media (max-width: 740px) {
-  .ar-shell { height: 100%; }
-  .ar-grid,
-  .ar-entered:not(.ar-live) .ar-grid,
-  .ar-sidebar-closed .ar-grid,
-  .ar-entered.ar-sidebar-closed:not(.ar-live) .ar-grid {
+  .ar-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
   }
-  .ar-grid aside { max-height: 32dvh; }
-  .ar-entered .ar-grid {
-    grid-template-rows: minmax(100px, 0.95fr) minmax(146px, 1.05fr);
+  .ar-stage {
+    aspect-ratio: 1.55;
   }
-  .ar-entered:not(.ar-live) .ar-grid {
-    grid-template-rows: minmax(0, 0.32fr) minmax(0, 1fr);
+  .ar-entered .ar-side {
+    max-height: none;
+    overflow: visible;
   }
-  .ar-entered .ar-grid aside { max-height: none; }
-  .ar-entered.ar-sidebar-closed .ar-grid,
-  .ar-entered.ar-sidebar-closed:not(.ar-live) .ar-grid {
-    grid-template-rows: minmax(0, 1fr);
+  .ar-top-actions {
+    gap: 6px;
   }
-  .ar-top-actions button { width: 42px; }
-  .ar-top-actions span { display: none; }
-  .ar-footer { grid-template-columns: minmax(0, 1fr); }
-  .ar-scenes {
-    grid-row: auto;
-    justify-content: center;
+  .ar-top-actions button {
+    padding-inline: 8px;
   }
-  .ar-scenes :is(select, button) { min-height: 34px; padding-block: 4px; }
-  .ar-devices { grid-column: 1; justify-self: center; }
-  .ar-devices button { padding-inline: 8px; }
-  .ar-shell .ar-tabs button { min-height: 35px; }
-}
-@media (max-width: 405px) {
-  .ar-brand { display: none; }
-  .ar-devices button { font-size: 0.75rem; }
-  .ar-devices button svg { width: 16px; height: 16px; }
 }

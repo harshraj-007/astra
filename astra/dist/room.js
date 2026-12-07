@@ -1,4 +1,7 @@
 (() => {
+  const sheet = document.createElement("link");
+  Object.assign(sheet, { rel: "stylesheet", href: "room.css" });
+  document.head.append(sheet);
   let active,
     starting = false,
     peerLibrary,
@@ -28,23 +31,6 @@
     }));
   }
   const validTrack = (id) => typeof id === "string" && /^[\w-]{11}$/.test(id);
-  const scenes = {
-    carina: { name: "Cosmic Cliffs", source: "carina_nebula" },
-    lagoon: { name: "Lagoon Nebula", source: "GSFC_20171208_Archive_e001955" },
-    whirlpool: { name: "Whirlpool Galaxy", source: "PIA10200" },
-    flight: { name: "Nebula flight" },
-  };
-  const icons = {
-    mic: '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/>',
-    cam: '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/>',
-    screen: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4m0-7V7m-3 3 3-3 3 3"/>',
-    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
-    exit: '<path d="M10 5H5v14h5m-1-7h12m-4-4 4 4-4 4"/>',
-    send: '<path d="m3 4 18 8-18 8 4-8-4-8zm4 8h14"/>',
-  };
-  function icon(name) {
-    return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
-  }
   function trackId(input) {
     if (validTrack(input)) return input;
     try {
@@ -89,24 +75,19 @@
     dialog.className = "astra-room";
     dialog.setAttribute("aria-labelledby", "ar-title");
     dialog.innerHTML = `
-      <div class="ar-atmosphere" aria-hidden="true" data-scene="carina">
-        <video data-ambience muted loop playsinline preload="none" disablepictureinpicture></video>
-      </div>
       <div class="ar-shell">
         <header class="ar-top">
-          <div class="ar-heading">
-            <div class="ar-brand" aria-label="Astra">✳</div>
-            <div>
-              <h1 id="ar-title">Chill Area</h1>
-              <p data-status role="status">Connecting…</p>
-              <button type="button" data-retry hidden>Retry connection</button>
-            </div>
-          </div>
+          <div class="ar-brand"><span aria-hidden="true">✳</span> Astra</div>
           <div class="ar-top-actions">
-            <button type="button" data-sidebar-toggle aria-controls="ar-sidebar" aria-expanded="true" hidden>${icon("panel")}<span>Hide sidebar</span></button>
-            <button type="button" data-leave aria-label="Return to atlas">${icon("exit")}<span>Atlas</span></button>
+            <button type="button" data-sidebar-toggle aria-controls="ar-sidebar" aria-expanded="true" hidden>Hide sidebar</button>
+            <button type="button" data-leave>Return to atlas</button>
           </div>
         </header>
+        <div class="ar-heading">
+          <h1 id="ar-title">Waiting room</h1>
+          <p data-status role="status">Connecting…</p>
+          <button type="button" data-retry hidden>Retry connection</button>
+        </div>
         <div class="ar-grid">
           <section class="ar-call" aria-label="Call">
             <div class="ar-stage">
@@ -115,6 +96,13 @@
               </div>
               <video data-other aria-label="Your friend’s stream" autoplay playsinline hidden></video>
               <video data-self aria-label="Your preview" autoplay muted playsinline hidden></video>
+            </div>
+            <div class="ar-controls ar-devices">
+              <button type="button" data-mic aria-pressed="false">Mic off</button>
+              <button type="button" data-cam aria-pressed="false">Camera off</button>
+              <button type="button" data-screen aria-pressed="false" hidden>Share screen</button>
+              <button type="button" data-resume-media hidden>Play incoming media</button>
+              <button type="button" class="ar-primary" data-enter disabled>Enter room</button>
             </div>
           </section>
           <aside id="ar-sidebar" aria-label="Room sidebar" data-sidebar>
@@ -130,10 +118,9 @@
                 <p>Enter this key in the atlas search to join.</p>
               </section>
               <section id="ar-chat" aria-label="Chat" data-chat hidden>
-                <p class="ar-chat-empty" data-chat-empty>No messages yet</p>
                 <div class="ar-messages" role="log" aria-live="polite"></div>
                 <p class="ar-ephemeral">Messages disappear when the session ends.</p>
-                <form data-message><input aria-label="Message" maxlength="2000" placeholder="Message your friend…" required autocomplete="off"><button aria-label="Send message">${icon("send")}</button></form>
+                <form data-message><input aria-label="Message" maxlength="2000" placeholder="Message your friend…" required autocomplete="off"><button>Send</button></form>
               </section>
               <section id="ar-music" aria-label="Music" data-jam hidden>
                 <form data-add><input aria-label="YouTube link" placeholder="Paste a YouTube link" maxlength="500" required><button>Add</button></form>
@@ -146,25 +133,6 @@
             </div>
           </aside>
         </div>
-        <footer class="ar-footer">
-          <div class="ar-scenes" data-scenes>
-            <label>
-              <span class="sr-only">Background scene</span>
-              <select data-scene-picker>
-                ${Object.entries(scenes).map(([id, { name }]) => `<option value="${id}">${name}</option>`).join("")}
-              </select>
-            </label>
-            <button type="button" data-motion hidden>Pause flight</button>
-            <a data-scene-credit href="https://images.nasa.gov/details/carina_nebula" target="_blank" rel="noopener">NASA image</a>
-          </div>
-          <div class="ar-devices" aria-label="Call controls">
-            <button type="button" data-mic aria-pressed="false">${icon("mic")}<span>Mic off</span></button>
-            <button type="button" data-cam aria-pressed="false">${icon("cam")}<span>Camera off</span></button>
-            <button type="button" data-screen aria-pressed="false" hidden>${icon("screen")}<span>Share screen</span></button>
-            <button type="button" data-resume-media hidden>Play incoming media</button>
-            <button type="button" class="ar-primary" data-enter disabled>Enter room</button>
-          </div>
-        </footer>
       </div>`;
     document.body.append(dialog);
     dialog.showModal();
@@ -189,12 +157,16 @@
       $("sidebar").hidden = !open;
       dialog.classList.toggle("ar-sidebar-closed", !open);
       $("sidebar-toggle").setAttribute("aria-expanded", String(open));
-      $("sidebar-toggle").querySelector("span").textContent = open
-        ? "Hide sidebar"
-        : "Show sidebar";
-      $("sidebar-toggle").setAttribute("aria-label", open ? "Hide sidebar" : "Show sidebar");
+      $("sidebar-toggle").textContent = open ? "Hide sidebar" : "Show sidebar";
     }
-    $("sidebar-toggle").onclick = () => setSidebar($("sidebar").hidden);
+    const stackedSidebar = matchMedia("(max-width: 740px)");
+    $("sidebar-toggle").onclick = () => {
+      const open = $("sidebar").hidden;
+      setSidebar(open);
+      if (open && stackedSidebar.matches) {
+        $("sidebar").scrollIntoView({ block: "nearest" });
+      }
+    };
 
     let peer,
       conn,
@@ -219,36 +191,6 @@
     const selfVideo = $("self");
     const remoteVideo = $("other");
     const stage = dialog.querySelector(".ar-stage");
-    const ambience = $("ambience");
-    const atmosphere = ambience.parentElement;
-    let motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    function updateAtmosphere() {
-      const activeScene = $("scene-picker").value;
-      const inFlight = activeScene === "flight";
-      const live = dialog.classList.contains("ar-live");
-      atmosphere.dataset.scene = activeScene;
-      $("scenes").hidden = live;
-      $("motion").hidden = !inFlight;
-      $("motion").textContent = motion ? "Pause flight" : "Play flight";
-      const credit = $("scene-credit");
-      credit.hidden = inFlight;
-      if (!inFlight) credit.href = "https://images.nasa.gov/details/" + scenes[activeScene].source;
-      if (inFlight && !live && motion) {
-        if (!ambience.hasAttribute("src")) ambience.src = "media/nebula-flight.mp4";
-        if (ambience.paused) {
-          ambience.play().catch((error) => {
-            if (error.name === "AbortError" || ended) return;
-            motion = false;
-            $("motion").textContent = "Play flight";
-          });
-        }
-      } else ambience.pause();
-    }
-    $("scene-picker").onchange = updateAtmosphere;
-    $("motion").onclick = () => {
-      motion = !motion;
-      updateAtmosphere();
-    };
     let outgoingTracks = [];
     let remoteEnabled = false;
     let remoteRevision = 0;
@@ -261,7 +203,6 @@
       if (ended) return;
       ended = true;
       clearInterval(syncTimer);
-      ambience.pause();
       [mic, cam, screen].forEach((t) => t?.stop());
       player?.destroy?.();
       peer?.destroy();
@@ -302,11 +243,6 @@
       }
       const remoteReady = remoteVideo.hasAttribute("data-ready");
       const selfReady = selfVideo.hasAttribute("data-ready");
-      const live = remoteReady || selfReady;
-      if (dialog.classList.contains("ar-live") !== live) {
-        dialog.classList.toggle("ar-live", live);
-        updateAtmosphere();
-      }
       stage.toggleAttribute("data-remote-ready", remoteReady);
       $("empty").hidden = remoteReady || selfReady;
       const awaitingVideo = cam || screen || (remoteEnabled && remoteSource);
@@ -389,7 +325,7 @@
         ["cam", cam, "Camera on", "Camera off"],
         ["screen", screen, "Stop sharing", "Share screen"],
       ]) {
-        $(key).querySelector("span").textContent = t ? on : off;
+        $(key).textContent = t ? on : off;
         $(key).setAttribute("aria-pressed", String(!!t));
       }
     }
@@ -448,12 +384,12 @@
     $("enter").onclick = () => {
       entered = true;
       dialog.classList.add("ar-entered");
+      dialog.querySelector("h1").textContent = "Observing room";
       $("enter").hidden = true;
-      for (const key of ["panels", "sidebar-toggle"])
+      for (const key of ["panels", "screen", "sidebar-toggle"])
         $(key).hidden = false;
-      $("screen").hidden = !navigator.mediaDevices?.getDisplayMedia;
       showPanel("chat");
-      setSidebar(true);
+      setSidebar(!stackedSidebar.matches);
       send({ kind: "ready" });
       refreshMedia();
       roomStatus();
@@ -462,12 +398,10 @@
     function message(who, body) {
       const line = document.createElement("p"),
         author = document.createElement("strong");
-      line.classList.toggle("ar-own-message", who === "You");
       author.textContent = who + "  ";
       line.append(author, body.slice(0, 2000));
       const log = dialog.querySelector(".ar-messages");
       log.append(line);
-      $("chat-empty").hidden = true;
       log.scrollTop = log.scrollHeight;
     }
     $("message").onsubmit = (e) => {
@@ -714,7 +648,6 @@
         $("resume-media").hidden = true;
         showStream(remoteVideo, null);
         dialog.querySelector(".ar-messages").replaceChildren();
-        $("chat-empty").hidden = false;
         if (host) {
           roomStatus();
           status("Your friend left. This room key is still open.");
