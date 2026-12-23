@@ -1,5 +1,8 @@
-import { animate, stagger } from "./vendor/anime.esm.min.js";
+import { animate } from "./vendor/anime.esm.min.js";
+import { sky as nebula } from "./nebula.js";
 import { formatCoordinates, setupSky } from "./sky.js";
+
+nebula.mount(document.body);
 
 const select = (selector) => document.querySelector(selector);
 const loadData = async (name) => {
@@ -20,12 +23,14 @@ const knownNotes = {
   Cyg: "Deneb marks the tail of the Swan. Follow the long axis of the Northern Cross down to Albireo, a double star whose stars look golden and blue.",
   Ser: "Serpens is the only modern constellation divided into two separate regions, Serpens Caput and Serpens Cauda. Ophiuchus lies between them.",
 };
-const featuredCharts = {
-  Cas: { placement: [10, 57, 23, 1.03, 8, 15], paper: "#dcd0aa" },
-  Lyr: { placement: [77, 2, 19, 0.85, -8, 7], paper: "#233637" },
-  Cyg: { placement: [44, 18, 25, 0.84, -4, 7], paper: "#513929" },
-  Ori: { placement: [2, 3, 17, 0.9, 6, 3], paper: "#26302c" },
+// Worlds in the opening view: left, top and width in percent, tilt, parallax.
+const worlds = {
+  saturn: [36, 13, 66, "-14deg", 26, "17s"],
+  moon: [31, 15, 11, "8deg", 11, "13s"],
+  mars: [87, 66, 6.5, "0deg", 15, "11s"],
+  earth: [56, 80, 4, "-18deg", 6, "14s"],
 };
+const panoramic = new Set(["carina", "saturn", "lagoon", "butterfly", "veil", "rosette"]);
 let catalog = [];
 try {
   const [photos, constellations] = await Promise.all([
@@ -36,7 +41,6 @@ try {
     ...photos,
     ...constellations.map((object) => ({
       ...object,
-      ...featuredCharts[object.code],
       group: "stars",
       kind: "Constellation",
       note:
@@ -63,16 +67,16 @@ function constellationChart(object, fullSize) {
   canvas.width = canvas.height = size;
   canvas.setAttribute("aria-hidden", "true");
   const ink = canvas.getContext("2d");
-  const paper =
-    object.paper ||
-    ["#293a3a", "#323735", "#3d3027"][object.code.charCodeAt(0) % 3];
-  const color = paper === "#dcd0aa" ? "#342d1e" : "#e6d6ae";
+  const hue = (object.center[0] * 0.5 + 215) % 360;
+  const color = "#dcdcff";
+  const paper = ink.createRadialGradient(size * 0.3, size * 0.2, 0, size / 2, size / 2, size * 0.8);
+  paper.addColorStop(0, `hsl(${hue} 48% 27%)`);
+  paper.addColorStop(1, `hsl(${hue + 34} 55% 8%)`);
   ink.fillStyle = paper;
   ink.fillRect(0, 0, size, size);
   ink.strokeStyle = color;
   ink.fillStyle = color;
   ink.globalAlpha = 0.19;
-  ink.strokeRect(size * 0.045, size * 0.045, size * 0.91, size * 0.91);
   for (const radius of [0.24, 0.35, 0.44]) {
     ink.beginPath();
     ink.arc(size / 2, size / 2, size * radius, 0, Math.PI * 2);
@@ -142,7 +146,6 @@ function plateVisual(object, fullSize = false, featured = false) {
   return photo;
 }
 
-const plates = select("#plates");
 const archive = select("#archive");
 const sky = select("#sky");
 const filters = select("#filters");
@@ -153,7 +156,6 @@ const search = select(".search");
 const query = select("#query");
 const status = select("#search-status");
 const privateControls = select("#private-controls");
-const roomKey = /^ASTRA-[0-9A-F]{12}$/i;
 const locate = select("#locate-object");
 const map = setupSky(
   sky,
@@ -168,6 +170,7 @@ function showSky(show) {
   document.body.dataset.view = show ? "sky" : "archive";
   archive.hidden = show;
   sky.hidden = !show;
+  nebula.pause(show);
   select(".intro").hidden = show;
   select(".atlas-footer").hidden = show;
   select("#archive-tab").setAttribute("aria-pressed", String(!show));
@@ -231,34 +234,91 @@ details.addEventListener("close", () => video.pause());
 select("#close-details").addEventListener("click", () => details.close());
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const featured = catalog.filter((object) => object.placement);
-for (const object of featured) {
-  const [left, top, width, ratio, tilt, layer] = object.placement;
-  const plate = document.createElement("button");
-  plate.className = "plate";
-  plate.dataset.object = object.image || object.code;
-  plate.style.cssText = `--left:${left}%;--top:${top}%;--width:${width}%;--ratio:${ratio};--tilt:${tilt}deg;--layer:${layer}`;
-  const caption = document.createElement("span");
-  caption.className = "plate-caption";
-  caption.textContent = object.name;
-  plate.append(plateVisual(object, false, true), caption);
-  plate.addEventListener("click", () => openNotes(object));
-  plates.append(plate);
-}
-
-if (!reducedMotion.matches && plates.children.length) {
-  animate(plates.children, {
-    opacity: [0, 1],
-    duration: 560,
-    delay: stagger(26),
-    ease: "outCubic",
-    onComplete() {
-      for (const plate of plates.children) {
-        plate.style.removeProperty("opacity");
+// Lifts a photographed world off its black background, keeping its dark limb.
+function cutout(photo, shownWidth) {
+  const canvas = document.createElement("canvas");
+  const shrink = Math.min(1, 1500 / photo.naturalWidth);
+  const width = (canvas.width = Math.round(photo.naturalWidth * shrink));
+  const height = (canvas.height = Math.round(photo.naturalHeight * shrink));
+  const ink = canvas.getContext("2d", { willReadFrequently: true });
+  ink.drawImage(photo, 0, 0, width, height);
+  const image = ink.getImageData(0, 0, width, height);
+  const { data } = image;
+  const seen = new Uint8Array(width * height);
+  const queue = [];
+  const visit = (at) => {
+    if (seen[at]) return;
+    seen[at] = 1;
+    const light = Math.max(data[at * 4], data[at * 4 + 1], data[at * 4 + 2]);
+    if (light > 40) return;
+    data[at * 4 + 3] = Math.max(0, (light - 14) * 9);
+    if (light < 26) queue.push(at);
+  };
+  for (let x = 0; x < width; x++) visit(x), visit((height - 1) * width + x);
+  for (let y = 0; y < height; y++) visit(y * width), visit(y * width + width - 1);
+  while (queue.length) {
+    const at = queue.pop();
+    const x = at % width;
+    if (x) visit(at - 1);
+    if (x < width - 1) visit(at + 1);
+    if (at >= width) visit(at - width);
+    if (at < width * (height - 1)) visit(at + width);
+  }
+  // Keep only what connects to the middle, so background stars drop out too.
+  const middle = (height >> 1) * width + (width >> 1);
+  const kept = new Uint8Array(width * height);
+  kept[middle] = 1;
+  queue.push(middle);
+  while (queue.length) {
+    const at = queue.pop();
+    for (const next of [at - 1, at + 1, at - width, at + width])
+      if (data[next * 4 + 3] && !kept[next]) {
+        kept[next] = 1;
+        queue.push(next);
       }
-    },
-  });
+  }
+  for (let at = 0; at < kept.length; at++) if (!kept[at]) data[at * 4 + 3] = 0;
+  ink.putImageData(image, 0, 0);
+  // Shrink in halves to the size on screen, which keeps the limb smooth.
+  let result = canvas;
+  const target = Math.min(width, Math.round(shownWidth * 2));
+  while (result.width > target) {
+    const smaller = document.createElement("canvas");
+    smaller.width = Math.max(target, result.width >> 1);
+    smaller.height = Math.round((smaller.width / width) * height);
+    const pen = smaller.getContext("2d");
+    pen.imageSmoothingQuality = "high";
+    pen.drawImage(result, 0, 0, smaller.width, smaller.height);
+    result = smaller;
+  }
+  return result;
 }
+const opening = select(".intro");
+for (const [image, [left, top, width, tilt, depth, pace]] of Object.entries(worlds)) {
+  const object = catalog.find((entry) => entry.image === image);
+  if (!object) continue;
+  const photo = new Image();
+  photo.src = "media/" + image + ".jpg";
+  photo.decode().then(() => {
+    const world = document.createElement("button");
+    world.type = "button";
+    world.className = "world";
+    world.dataset.object = image;
+    world.style.cssText = `--left:${left}%;--top:${top}%;--width:${width}%;--tilt:${tilt};--depth:${depth};--pace:${pace}`;
+    const label = document.createElement("span");
+    label.textContent = object.name;
+    world.append(cutout(photo, Math.max(120, (innerWidth * width) / 100)), label);
+    world.addEventListener("click", () => openNotes(object));
+    select("#worlds").append(world);
+    if (!reducedMotion.matches)
+      animate(world, { opacity: [0, 1], duration: 1400, ease: "outCubic" });
+  }, console.error);
+}
+opening.addEventListener("pointermove", (event) => {
+  if (reducedMotion.matches || event.pointerType !== "mouse") return;
+  opening.style.setProperty("--px", (0.5 - event.clientX / innerWidth).toFixed(3));
+  opening.style.setProperty("--py", (0.5 - event.clientY / innerHeight).toFixed(3));
+});
 
 const collection = select("#collection-grid");
 const sort = select("#collection-sort");
@@ -272,6 +332,7 @@ function showMore() {
   for (const object of page) {
     const tile = document.createElement("button");
     tile.className = "collection-tile";
+    tile.classList.toggle("is-wide", panoramic.has(object.image));
     const label = document.createElement("span");
     label.textContent = object.name;
     const kind = document.createElement("small");
@@ -320,47 +381,53 @@ function access(options) {
     .then((response) => response.status === 204)
     .catch(() => false);
 }
-let roomScript;
-function launchRoom(code, peerId) {
-  roomScript ||= new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "room.js";
-    script.onload = resolve;
-    script.onerror = () => {
-      script.remove();
-      reject();
-    };
-    document.head.append(script);
-  });
-  return roomScript
-    .then(() => window.openRoom(code, peerId))
-    .then((opened) => {
-      if (opened === false) renderAccess(false);
-    })
-    .catch(() => {
-      roomScript = null;
-      status.textContent = "Unable to open the room. Try again.";
-    });
+// Opens a room as host (no seat) or takes the seat a guest key unlocked.
+async function launchRoom(seat) {
+  try {
+    const { openRoom } = await import("./room.js");
+    nebula.pause(false);
+    const outcome = await openRoom(seat);
+    nebula.pause(document.body.dataset.view === "sky");
+    if (outcome === "locked") {
+      renderAccess(false);
+      status.textContent = "Host access expired. Enter your code again.";
+    } else access().then(renderAccess);
+  } catch (error) {
+    console.error(error);
+    status.textContent = "Unable to open the room. Try again.";
+  }
+}
+function savedSeat() {
+  try {
+    return JSON.parse(sessionStorage.getItem("astra-seat"));
+  } catch {
+    return null;
+  }
 }
 
 function renderAccess(authorized) {
+  const saved = savedSeat();
   privateControls.replaceChildren();
-  privateControls.hidden = !authorized;
+  privateControls.hidden = !authorized && !saved;
+  const add = (label, action) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", action);
+    privateControls.append(button);
+    return button;
+  };
+  if (saved)
+    add("Return to room " + saved.code, () => launchRoom(saved)).className =
+      "launch";
   if (!authorized) return;
-  const host = document.createElement("button");
-  host.type = "button";
-  host.textContent = "Host a room";
-  host.addEventListener("click", () => launchRoom());
-  const lock = document.createElement("button");
-  lock.type = "button";
-  lock.textContent = "Lock controls";
-  lock.addEventListener("click", async () => {
+  if (!saved) add("Host a room", () => launchRoom()).className = "launch";
+  add("Lock controls", async () => {
     if (await access({ method: "DELETE" })) {
       renderAccess(false);
       query.focus();
     }
   });
-  privateControls.append(host, lock);
 }
 let accessRevision = 0;
 access().then((authorized) => {
@@ -375,11 +442,6 @@ search.addEventListener("submit", async (event) => {
   if (!value) return;
   status.textContent = "";
   const revision = ++accessRevision;
-  if (roomKey.test(value)) {
-    query.value = "";
-    await launchRoom(value);
-    return;
-  }
   const needle = normalize(value);
   const object =
     catalog.find(
@@ -403,11 +465,11 @@ search.addEventListener("submit", async (event) => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: value }),
       });
-      const peerId = response.ok ? (await response.json()).peerId : null;
+      const seat = response.ok ? await response.json() : null;
       if (revision !== accessRevision || query.value.trim() !== value) return;
-      if (peerId) {
+      if (seat) {
         query.value = "";
-        await launchRoom(value, peerId);
+        await launchRoom(seat);
         return;
       }
       if (response.status === 429) {

@@ -8,6 +8,10 @@
       content="An illustrated atlas of the night sky with NASA photographs and constellation charts."
     />
     <title>Astra — Photographic atlas of the night sky</title>
+    <meta name="theme-color" content="#06070f" />
+    <link rel="icon" href="logo.svg" type="image/svg+xml" />
+    <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="stylesheet" href="fonts/fonts.css" />
     <link rel="stylesheet" href="atlas.css" />
     <script type="module" src="atlas.js"></script>
@@ -15,7 +19,19 @@
   <body>
     <header class="masthead">
       <a class="brand" href="./" aria-label="Astra home"
-        ><span class="brand-symbol" aria-hidden="true">✳</span> Astra</a
+        ><svg class="brand-mark" viewBox="-4 -2 72 62" aria-hidden="true">
+            <defs>
+              <linearGradient id="beam" x1="6" y1="58" x2="50" y2="14" gradientUnits="userSpaceOnUse">
+                <stop class="beam-a" />
+                <stop class="beam-b" offset=".5" />
+                <stop class="beam-c" offset="1" />
+              </linearGradient>
+            </defs>
+            <path fill="url(#beam)" d="M29.9 22 20 58H6.6L28.4 19.4ZM34.1 22 44 58H57.4L35.6 19.4Z" />
+            <path fill="currentColor" d="M-3 48.5Q32 27 67 48.5 32 35.5-3 48.5Z" />
+            <path class="star" fill="currentColor" d="M32-1C32.9 7.6 34.6 9.3 43 10.5 34.6 11.7 32.9 13.4 32 22 31.1 13.4 29.4 11.7 21 10.5 29.4 9.3 31.1 7.6 32-1Z" />
+          </svg>
+          Astra</a
       >
       <nav class="views" aria-label="Atlas view">
         <button id="archive-tab" aria-pressed="true">Archive</button>
@@ -39,6 +55,7 @@
     </header>
     <main class="atlas">
       <header class="intro">
+        <div id="worlds"></div>
         <h1><span>Atlas of the</span> <em>night sky</em></h1>
         <p>NASA photography and charts of all 88 constellations.</p>
         <a class="archive-jump" href="#collection"
@@ -46,7 +63,6 @@
         >
       </header>
       <section id="archive" aria-label="Astronomy image archive">
-        <div id="plates"></div>
         <section id="collection" aria-labelledby="collection-title">
           <header class="collection-header">
             <div>

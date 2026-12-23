@@ -1,876 +1,887 @@
-(() => {
-  const sheet = document.createElement("link");
-  Object.assign(sheet, { rel: "stylesheet", href: "room.css" });
-  document.head.append(sheet);
-  let active,
-    starting = false,
-    peerLibrary,
-    youtubeLibrary;
-  function loadScript(url) {
-    return new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = url;
-      script.onload = resolve;
-      script.onerror = () => {
-        script.remove();
-        reject(
-          new Error("Service unavailable. Check your connection and retry."),
-        );
-      };
-      document.head.append(script);
-    });
+import { createLink } from "./call.js";
+import { icon } from "./icons.js";
+import { createJam } from "./jam.js";
+import { scenes, sky } from "./nebula.js";
+
+const sheet = document.createElement("link");
+sheet.rel = "stylesheet";
+sheet.href = "room.css";
+const styled = new Promise((resolve) => {
+  sheet.onload = sheet.onerror = resolve;
+});
+document.head.append(sheet);
+
+const reactions = ["❤️", "😂", "😮", "🔥", "👏", "✨"];
+const remember = (key, value) => {
+  try {
+    if (value === undefined) return localStorage.getItem(key);
+    localStorage.setItem(key, value);
+  } catch {
+    return null;
   }
-  function youtube() {
-    if (window.YT?.Player) return Promise.resolve();
-    return (youtubeLibrary ||= new Promise((resolve, reject) => {
-      window.onYouTubeIframeAPIReady = resolve;
-      loadScript("https://www.youtube.com/iframe_api").catch((error) => {
-        youtubeLibrary = null;
-        reject(error);
-      });
-    }));
+};
+const keep = (value) => {
+  try {
+    if (value) sessionStorage.setItem("astra-seat", JSON.stringify(value));
+    else sessionStorage.removeItem("astra-seat");
+  } catch {
+    // Returning after a reload is a convenience.
   }
-  const validTrack = (id) => typeof id === "string" && /^[\w-]{11}$/.test(id);
-  function trackId(input) {
-    if (validTrack(input)) return input;
-    try {
-      const url = new URL(input);
-      const host = url.hostname.replace(/^(www\.|m\.)/, "");
-      const id =
-        host === "youtu.be"
-          ? url.pathname.slice(1)
-          : host === "youtube.com"
-            ? url.searchParams.get("v") ||
-              url.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)?.[1]
-            : "";
-      return validTrack(id) ? id : "";
-    } catch {
-      return "";
+};
+
+let open = false;
+
+// Resolves when the person leaves. "locked" means host access has expired.
+export async function openRoom(seat) {
+  if (open) return;
+  open = true;
+  try {
+    const host = !seat || Boolean(seat.host);
+    if (!seat) {
+      const response = await fetch("/api/atlas/room", { method: "POST" });
+      if (response.status === 404) return "locked";
+      if (!response.ok) throw new Error("Room unavailable");
+      seat = { ...(await response.json()), host: true };
     }
+    await styled;
+    await new Promise((resolve) => runRoom(seat, host, resolve));
+  } finally {
+    open = false;
   }
-  window.openRoom = async (input, resolvedPeerId) => {
-    if (active || starting) return;
-    const host = !input;
-    if (host) {
-      starting = true;
-      try {
-        const access = await fetch("/api/atlas/access", { cache: "no-store" });
-        if (access.status !== 204) return false;
-      } catch {
-        return false;
-      } finally {
-        starting = false;
-      }
-    }
-    let code = host ? "" : String(input).trim().toUpperCase();
-    if (!host && !/^(?:[A-Z]{4}|ASTRA-[0-9A-F]{12})$/.test(code)) return;
-    const peerId = host
-      ? "astra-observatory-astra-" +
-        Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) =>
-          b.toString(16).padStart(2, "0"),
-        ).join("")
-      : resolvedPeerId || "astra-observatory-" + code.toLowerCase();
-    if (!/^astra-observatory-astra-[0-9a-f]{12}$/.test(peerId)) return;
-    const dialog = document.createElement("dialog");
-    dialog.className = "astra-room";
-    dialog.setAttribute("aria-labelledby", "ar-title");
-    dialog.innerHTML = `
-      <div class="ar-shell">
-        <header class="ar-top">
-          <div class="ar-brand"><span aria-hidden="true">✳</span> Astra</div>
-          <div class="ar-top-actions">
-            <button type="button" data-sidebar-toggle aria-controls="ar-sidebar" aria-expanded="true" hidden>Hide sidebar</button>
-            <button type="button" data-leave>Return to atlas</button>
-          </div>
-        </header>
-        <div class="ar-heading">
-          <h1 id="ar-title">Waiting room</h1>
-          <p data-status role="status">Connecting…</p>
-          <button type="button" data-retry hidden>Retry connection</button>
+}
+
+function runRoom({ seat, code }, host, done) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "room";
+  dialog.dataset.phase = "lobby";
+  dialog.setAttribute("aria-label", "Astra room");
+  const control = (key, glyph, label, extra = "") =>
+    `<button type="button" class="key" data-${key} aria-label="${label}" title="${label}" ${extra}>${icon(glyph)}</button>`;
+  const tile = (who, label) => `
+    <figure class="tile" data-tile="${who}">
+      <div class="star" aria-hidden="true"><i></i><i></i></div>
+      <video data-video="${who}" muted autoplay playsinline aria-label="${label}"></video>
+      <figcaption><span data-name="${who}"></span><span class="tile-muted" data-muted="${who}" title="Microphone off" hidden>${icon("micOff")}</span></figcaption>
+      <span class="tile-hand" data-hand="${who}" hidden>✋</span>
+    </figure>`;
+  dialog.innerHTML = `
+    <header class="bar">
+      <div class="bar-side">
+        <span class="room-mark">${document.querySelector(".brand-mark").outerHTML.replaceAll("beam", "room-beam").replaceAll('class="room-beam', 'class="beam')}</span>
+        <div class="pulse" data-pulse hidden>
+          <span class="bars" data-bars="3" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span data-clock>0:00</span>
+          <span data-link role="status"></span>
         </div>
-        <div class="ar-grid">
-          <section class="ar-call" aria-label="Call">
-            <div class="ar-stage">
-              <div class="ar-empty" data-empty>
-                <p data-stage-note>Camera off</p>
-              </div>
-              <video data-other aria-label="Your friend’s stream" autoplay playsinline hidden></video>
-              <video data-self aria-label="Your preview" autoplay muted playsinline hidden></video>
-            </div>
-            <div class="ar-controls ar-devices">
-              <button type="button" data-mic aria-pressed="false">Mic off</button>
-              <button type="button" data-cam aria-pressed="false">Camera off</button>
-              <button type="button" data-screen aria-pressed="false" hidden>Share screen</button>
-              <button type="button" data-resume-media hidden>Play incoming media</button>
-              <button type="button" class="ar-primary" data-enter disabled>Enter room</button>
-            </div>
-          </section>
-          <aside id="ar-sidebar" aria-label="Room sidebar" data-sidebar>
-            <nav class="ar-tabs" aria-label="Room sidebar views" data-panels hidden>
-              <button type="button" data-show-chat aria-controls="ar-chat" aria-pressed="false">Chat</button>
-              <button type="button" data-show-music aria-controls="ar-music" aria-pressed="false">Music</button>
-              <button type="button" data-show-invite aria-controls="ar-invite" aria-pressed="true">Invite</button>
-            </nav>
-            <div class="ar-side">
-              <section id="ar-invite" aria-label="Invite" data-invite>
-                <h2>Room key</h2>
-                <div class="ar-key"><code>${code || "…"}</code><button type="button" data-copy disabled>Copy key</button></div>
-                <p>Enter this key in the atlas search to join.</p>
-              </section>
-              <section id="ar-chat" aria-label="Chat" data-chat hidden>
-                <div class="ar-messages" role="log" aria-live="polite"></div>
-                <p class="ar-ephemeral">Messages disappear when the session ends.</p>
-                <form data-message><input aria-label="Message" maxlength="2000" placeholder="Message your friend…" required autocomplete="off"><button>Send</button></form>
-              </section>
-              <section id="ar-music" aria-label="Music" data-jam hidden>
-                <form data-add><input aria-label="YouTube link" placeholder="Paste a YouTube link" maxlength="500" required><button>Add</button></form>
-                <ol data-queue aria-label="Music queue"></ol>
-                <div data-player></div>
-                <div class="ar-controls"><button type="button" data-play hidden>Play music</button><button type="button" data-skip hidden>Skip</button></div>
-                <label data-volume hidden>Volume <input type="range" min="0" max="100" value="50"></label>
-                <p data-musicstatus role="status"></p>
-              </section>
-            </div>
-          </aside>
+      </div>
+      <div class="bar-side">
+        <button type="button" class="room-key" data-copy title="Copy the room key">${icon("copy")}<span data-code></span></button>
+        ${control("scene", "sky", "Change the sky", 'aria-expanded="false"')}
+        ${control("layout", "layout", "Change layout")}
+        ${control("pip", "pip", "Picture in picture", "hidden")}
+        ${control("full", "full", "Full screen")}
+      </div>
+    </header>
+    <main class="stage" data-stage>
+      ${tile("screen", "Shared screen")}
+      ${tile("friend", "Your friend")}
+      ${tile("you", "You")}
+      <section class="invite" data-invite hidden>
+        <p>${host ? "Your sky is open. Send your friend this key." : "You’re in. Waiting for your host."}</p>
+        ${host ? '<button type="button" class="invite-key" data-copy-big aria-label="Copy the room key"></button><small>They type it into the atlas search.</small>' : ""}
+      </section>
+      <section class="lobby" data-lobby>
+        <h1>${host ? "Your sky is ready" : "You found the room"}</h1>
+        <label class="field">Your name<input data-myname maxlength="24" autocomplete="nickname" placeholder="What should they call you?"></label>
+        <div class="field-row">
+          <label class="field">Microphone<select data-pick="mic"></select></label>
+          <label class="field">Camera<select data-pick="cam"></select></label>
         </div>
-      </div>`;
-    document.body.append(dialog);
-    dialog.showModal();
-    const $ = (key) => dialog.querySelector("[data-" + key + "]");
-    const status = (s) => ($("status").textContent = s);
-    const sidebarPanels = [
-      ["show-chat", "chat"],
-      ["show-music", "jam"],
-      ["show-invite", "invite"],
-    ];
-    for (const [tab, panel] of sidebarPanels) {
-      $(tab).onclick = () => showPanel(panel);
-    }
-    function showPanel(activePanel) {
-      for (const [tab, panel] of sidebarPanels) {
-        const selected = panel === activePanel;
-        $(tab).setAttribute("aria-pressed", String(selected));
-        $(panel).hidden = !selected;
-      }
-    }
-    function setSidebar(open) {
-      $("sidebar").hidden = !open;
-      dialog.classList.toggle("ar-sidebar-closed", !open);
-      $("sidebar-toggle").setAttribute("aria-expanded", String(open));
-      $("sidebar-toggle").textContent = open ? "Hide sidebar" : "Show sidebar";
-    }
-    const stackedSidebar = matchMedia("(max-width: 740px)");
-    $("sidebar-toggle").onclick = () => {
-      const open = $("sidebar").hidden;
-      setSidebar(open);
-      if (open && stackedSidebar.matches) {
-        $("sidebar").scrollIntoView({ block: "nearest" });
-      }
-    };
+        <div class="lobby-go">
+          <button type="button" class="go" data-enter>Enter the room</button>
+          <button type="button" class="quiet" data-back>Not now</button>
+        </div>
+      </section>
+    </main>
+    <aside class="panel panel-music" data-panel="music" aria-label="Music" hidden></aside>
+    <aside class="panel panel-chat" data-panel="chat" aria-label="Chat" hidden>
+      <div class="chat-log" role="log" aria-live="polite" data-log>
+        <p class="chat-empty">Messages go straight to your friend and vanish when you leave.</p>
+      </div>
+      <p class="typing" data-typing></p>
+      <form class="chat-form" data-chatform>
+        <input data-chatinput aria-label="Message" placeholder="Say something" maxlength="2000" autocomplete="off">
+        <button aria-label="Send">${icon("send")}</button>
+      </form>
+    </aside>
+    <div class="popover" data-popover="react" hidden>
+      ${reactions.map((face, i) => `<button type="button" data-face="${face}" title="Press ${i + 1}">${face}</button>`).join("")}
+      <button type="button" class="popover-hand" data-raise aria-pressed="false" title="Raise hand (H)" aria-label="Raise hand">✋</button>
+    </div>
+    <div class="popover popover-scene" data-popover="scene" hidden>
+      <p>You both see the sky you pick.</p>
+      <button type="button" data-sky="drift" style="--a:#ff96ac;--b:#8048ee;--c:#2470c4">Drift</button>
+      ${Object.entries(scenes)
+        .map(
+          ([key, { name, ui }]) =>
+            `<button type="button" data-sky="${key}" style="${["a", "b", "c"].map((v, i) => `--${v}:rgb(${ui[i].join(" ")})`).join(";")}">${name}</button>`,
+        )
+        .join("")}
+    </div>
+    <div class="popover popover-tune" data-popover="tune" hidden>
+      <label class="field">Microphone<select data-pick="mic"></select></label>
+      <label class="field">Camera<select data-pick="cam"></select></label>
+      <label class="field" data-speakers hidden>Speaker<select data-pick="speaker"></select></label>
+      <label class="field">Friend’s volume<input type="range" min="0" max="100" value="100" data-voicevolume></label>
+      <label class="switch"><input type="checkbox" data-noise checked> Reduce background noise</label>
+      <label class="switch"><input type="checkbox" data-mirror checked> Mirror my camera</label>
+      <label class="switch"><input type="checkbox" data-duck checked> Lower music while someone talks</label>
+      <p class="shortcuts"><kbd>M</kbd> mic <kbd>V</kbd> camera <kbd>S</kbd> screen <kbd>H</kbd> hand <kbd>J</kbd> music <kbd>C</kbd> chat <kbd>F</kbd> full screen. Hold <kbd>space</kbd> to talk while muted.</p>
+    </div>
+    <nav class="dock" aria-label="Call controls">
+      ${control("mic", "micOff", "Turn microphone on", 'aria-pressed="false"')}
+      ${control("cam", "camOff", "Turn camera on", 'aria-pressed="false"')}
+      ${control("screen", "screen", "Share your screen", 'aria-pressed="false" data-incall')}
+      <span class="dock-gap" data-incall></span>
+      ${control("react", "react", "React", 'aria-expanded="false" data-incall')}
+      ${control("music", "music", "Music", 'aria-expanded="false" data-incall')}
+      ${control("chat", "chat", "Chat", 'aria-expanded="false" data-incall')}
+      ${control("tune", "tune", "Settings", 'aria-expanded="false" data-incall')}
+      <span class="dock-gap" data-incall></span>
+      <button type="button" class="key key-leave" data-leave aria-label="Leave the room" title="Leave" data-incall>${icon("leave")}</button>
+    </nav>
+    <div class="toasts" data-toasts role="status"></div>
+    <section class="ending" data-ending hidden><h2 data-endtitle></h2><button type="button" class="go" data-back>Back to the atlas</button></section>
+    <button type="button" class="go unblock" data-unblock hidden>Tap to hear your friend</button>
+    <audio data-voice autoplay></audio>`;
+  document.body.append(dialog);
+  sky.mount(dialog);
+  dialog.showModal();
 
-    let peer,
-      conn,
-      outgoing,
-      incoming,
-      entered = false,
-      friendReady = false,
-      ended = false,
-      admitted = false;
-    let connecting = false,
-      relayAvailable = false;
-    let mic,
-      cam,
-      screen,
-      queue = [],
-      player,
-      playerReady = false,
-      loading = false,
-      current = "",
-      playing = false,
-      offset = 0;
-    const selfVideo = $("self");
-    const remoteVideo = $("other");
-    const stage = dialog.querySelector(".ar-stage");
-    let outgoingTracks = [];
-    let remoteEnabled = false;
-    let remoteRevision = 0;
-    let mediaRevision = 0;
-    let remoteSource;
-    const send = (packet) => {
-      if (conn?.open) conn.send(packet);
-    };
-    function cleanup() {
-      if (ended) return;
-      ended = true;
-      clearInterval(syncTimer);
-      [mic, cam, screen].forEach((t) => t?.stop());
-      player?.destroy?.();
-      peer?.destroy();
-      dialog.close();
-      dialog.remove();
-      active = null;
-      window.removeEventListener("pagehide", cleanup);
-    }
-    active = cleanup;
-    const syncTimer = setInterval(() => {
-      if (host && playerReady && friendReady && queue.length) broadcastMusic();
-    }, 4500);
-    window.addEventListener("pagehide", cleanup);
-    $("leave").onclick = cleanup;
-    dialog.oncancel = (event) => {
-      event.preventDefault();
-      cleanup();
-    };
-    $("copy").onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(code);
-        $("copy").textContent = "Copied";
-      } catch {
-        status("Select the room key and copy it.");
-      }
-    };
-    function renderStage() {
-      for (const video of [selfVideo, remoteVideo]) {
-        const track = video.srcObject?.getVideoTracks()[0];
-        const ready =
-          track?.readyState === "live" &&
-          !track.muted &&
-          video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
-          video.videoWidth > 0 &&
-          !video.paused &&
-          (video === selfVideo || remoteEnabled);
-        video.toggleAttribute("data-ready", Boolean(ready));
-      }
-      const remoteReady = remoteVideo.hasAttribute("data-ready");
-      const selfReady = selfVideo.hasAttribute("data-ready");
-      stage.toggleAttribute("data-remote-ready", remoteReady);
-      $("empty").hidden = remoteReady || selfReady;
-      const awaitingVideo = cam || screen || (remoteEnabled && remoteSource);
-      $("stage-note").textContent = awaitingVideo
-        ? "Waiting for video…"
-        : entered && friendReady
-          ? "Video is off"
-          : entered
-            ? "Waiting for your friend"
-            : "Camera off";
-    }
-    for (const video of [selfVideo, remoteVideo]) {
-      for (const event of ["loadeddata", "playing", "pause", "emptied"]) {
-        video.addEventListener(event, renderStage);
-      }
-    }
+  const $ = (key) => dialog.querySelector(`[data-${key}]`);
+  const all = (selector) => dialog.querySelectorAll(selector);
+  const stage = $("stage");
+  const voice = $("voice");
+  const videos = Object.fromEntries(
+    ["you", "friend", "screen"].map((who) => [who, dialog.querySelector(`[data-video="${who}"]`)]),
+  );
+  const tiles = Object.fromEntries(
+    ["you", "friend", "screen"].map((who) => [who, dialog.querySelector(`[data-tile="${who}"]`)]),
+  );
 
-    function showStream(video, stream, source) {
-      video.removeAttribute("data-ready");
-      video.srcObject = stream;
-      video.hidden = !stream;
-      if (source) video.dataset.source = source;
-      else delete video.dataset.source;
-      renderStage();
-      if (!stream) return;
-      const refresh = () => {
-        if (video.srcObject === stream) renderStage();
-      };
-      stream.addEventListener("removetrack", refresh);
-      for (const track of stream.getVideoTracks()) {
-        for (const event of ["mute", "unmute", "ended"])
-          track.addEventListener(event, refresh);
-      }
-    }
-
-    function playIncomingMedia() {
-      const stream = remoteVideo.srcObject;
-      if (!stream) return;
-      remoteVideo.play().then(
-        () => {
-          if (remoteVideo.srcObject === stream) $("resume-media").hidden = true;
-        },
-        () => {
-          if (remoteVideo.srcObject === stream)
-            $("resume-media").hidden = false;
-        },
-      );
-    }
-    $("resume-media").onclick = playIncomingMedia;
-
-    function publishMedia(tracks, source) {
-      if (!entered || !friendReady || !conn?.open) return;
-      if (
-        tracks.length === outgoingTracks.length &&
-        tracks.every((track, index) => track === outgoingTracks[index])
-      )
-        return;
-      const revision = ++mediaRevision;
-      outgoing?.close();
-      outgoingTracks = tracks;
-      outgoing = tracks.length
-        ? peer.call(conn.peer, new MediaStream(tracks), {
-            metadata: { source, revision },
-          })
-        : null;
-      send({ kind: "visual", on: Boolean(source), source, revision });
-    }
-
-    function refreshMedia() {
-      const video = screen || cam;
-      const source = screen ? "screen" : cam ? "camera" : null;
-      if (selfVideo.srcObject?.getVideoTracks()[0] !== (video || undefined)) {
-        showStream(selfVideo, video ? new MediaStream([video]) : null, source);
-        if (video) selfVideo.play().catch(renderStage);
-      }
-      publishMedia([mic, video].filter(Boolean), source);
-      renderStage();
-      for (const [key, t, on, off] of [
-        ["mic", mic, "Mic on", "Mic off"],
-        ["cam", cam, "Camera on", "Camera off"],
-        ["screen", screen, "Stop sharing", "Share screen"],
-      ]) {
-        $(key).textContent = t ? on : off;
-        $(key).setAttribute("aria-pressed", String(!!t));
-      }
-    }
-    for (const key of ["mic", "cam", "screen"])
-      $(key).onclick = async () => {
-        $(key).disabled = true;
-        try {
-          let t = { mic, cam, screen }[key];
-          if (t) {
-            t.stop();
-            t = null;
-          } else {
-            const media =
-              key === "screen"
-                ? await navigator.mediaDevices.getDisplayMedia({ video: true })
-                : await navigator.mediaDevices.getUserMedia(
-                    key === "mic" ? { audio: true } : { video: true },
-                  );
-            t = media.getTracks()[0];
-            if (ended) {
-              t.stop();
-              return;
-            }
-            t.onended = () => {
-              if (key === "screen") screen = null;
-              else if (key === "mic") mic = null;
-              else cam = null;
-              refreshMedia();
-            };
-          }
-          if (key === "mic") mic = t;
-          else if (key === "cam") cam = t;
-          else screen = t;
-          refreshMedia();
-        } catch {
-          status(
-            "Device access was unavailable. You can stay here with devices off.",
-          );
-        } finally {
-          $(key).disabled = false;
-        }
-      };
-    function roomStatus() {
-      $("retry").hidden = true;
-      renderStage();
-      status(
-        entered
-          ? friendReady
-            ? "Both participants are here."
-            : "Waiting for your friend to enter."
-          : host
-            ? "Share your key and check your devices."
-            : "Room found. Check your devices before entering.",
-      );
-    }
-    $("enter").onclick = () => {
-      entered = true;
-      dialog.classList.add("ar-entered");
-      dialog.querySelector("h1").textContent = "Observing room";
-      $("enter").hidden = true;
-      for (const key of ["panels", "screen", "sidebar-toggle"])
-        $(key).hidden = false;
-      showPanel("chat");
-      setSidebar(!stackedSidebar.matches);
-      send({ kind: "ready" });
-      refreshMedia();
-      roomStatus();
-      if (host) broadcastMusic();
-    };
-    function message(who, body) {
-      const line = document.createElement("p"),
-        author = document.createElement("strong");
-      author.textContent = who + "  ";
-      line.append(author, body.slice(0, 2000));
-      const log = dialog.querySelector(".ar-messages");
-      log.append(line);
-      log.scrollTop = log.scrollHeight;
-    }
-    $("message").onsubmit = (e) => {
-      e.preventDefault();
-      const field = e.target.elements[0],
-        value = field.value.trim();
-      if (!friendReady || !conn?.open) {
-        status("Your friend must enter before you can send a message.");
-        return;
-      }
-      if (value) {
-        send({ kind: "chat", text: value });
-        message("You", value);
-        field.value = "";
-      }
-    };
-    function broadcastMusic() {
-      if (host && entered && friendReady)
-        send({
-          kind: "music",
-          queue,
-          playing,
-          time: playerReady ? player.getCurrentTime() || 0 : offset,
-        });
-    }
-    function next() {
-      queue.shift();
-      current = "";
-      offset = 0;
-      playing = !!queue.length;
-      renderMusic();
-      broadcastMusic();
-    }
-    async function renderMusic() {
-      const list = $("queue");
-      list.replaceChildren(
-        ...queue.map((id, i) => {
-          const li = document.createElement("li");
-          li.textContent = (i ? "Queued" : "On deck") + " · " + id;
-          return li;
-        }),
-      );
-      $("play").hidden = !queue.length;
-      $("skip").hidden = !host || !queue.length;
-      $("volume").hidden = !queue.length;
-      $("play").textContent = host && playing ? "Pause" : "Play music";
-      if (!queue.length) {
-        if (playerReady) player.stopVideo();
-        current = "";
-        return;
-      }
-      if (!playerReady) {
-        if (loading) return;
-        loading = true;
-        try {
-          await youtube();
-          if (ended) return;
-          player = new YT.Player($("player"), {
-            width: "100%",
-            height: 200,
-            playerVars: { playsinline: 1, controls: 1 },
-            events: {
-              onReady: () => {
-                playerReady = true;
-                player.setVolume(50);
-                renderMusic();
-              },
-              onStateChange: (e) => {
-                if (!host || !queue.length) return;
-                if (e.data === 0) next();
-                else if (e.data === 1 || e.data === 2) {
-                  playing = e.data === 1;
-                  $("play").textContent = playing ? "Pause" : "Play music";
-                  broadcastMusic();
-                }
-              },
-              onAutoplayBlocked: () => {
-                $("musicstatus").textContent =
-                  "Press Play music to listen on this device.";
-              },
-              onError: () => {
-                $("musicstatus").textContent =
-                  "This video cannot play here. The host can skip it.";
-              },
-            },
-          });
-        } catch {
-          loading = false;
-          $("musicstatus").textContent =
-            "YouTube could not load. Press Play music to retry.";
-        }
-        return;
-      }
-      if (current !== queue[0]) {
-        current = queue[0];
-        if (playing) player.loadVideoById(current, offset);
-        else player.cueVideoById(current, offset);
-      } else if (!host) {
-        if (Math.abs(player.getCurrentTime() - offset) > 2)
-          player.seekTo(offset, true);
-        if (playing) player.playVideo();
-        else player.pauseVideo();
-      }
-    }
-    function appendTrack(id) {
-      if (queue.length >= 50) {
-        $("musicstatus").textContent = "The queue holds 50 tracks.";
-        return;
-      }
-      queue.push(id);
-      if (queue.length === 1) {
-        playing = true;
-        offset = 0;
-      }
-      renderMusic();
-      broadcastMusic();
-    }
-    $("add").onsubmit = (e) => {
-      e.preventDefault();
-      const field = e.target.elements[0],
-        id = trackId(field.value.trim());
-      if (!id) {
-        $("musicstatus").textContent = "Use a YouTube video link or video ID.";
-        return;
-      }
-      if (host) appendTrack(id);
-      else if (conn?.open && friendReady) send({ kind: "track", id });
-      else {
-        status("Wait for your host to enter.");
-        return;
-      }
-      field.value = "";
-      $("musicstatus").textContent = "";
-    };
-    $("skip").onclick = next;
-    $("volume").oninput = (e) => player?.setVolume?.(Number(e.target.value));
-    $("play").onclick = () => {
-      if (!playerReady) {
-        renderMusic();
-        return;
-      }
-      if (host && player.getPlayerState() === 1) player.pauseVideo();
-      else player.playVideo();
-    };
-    function retryMessage(message) {
-      status(message);
-      $("retry").hidden = false;
-      if (!entered && (!host || !peer?.open)) $("enter").disabled = true;
-    }
-
-    function directJoinMessage() {
-      return relayAvailable
-        ? "The room was found, but the call connection failed. Retry the connection."
-        : "The room was found, but the direct connection failed. Retry or try another network.";
-    }
-
-    function bind(channel) {
-      if (!channel) {
-        retryMessage("Could not start joining the room. Retry the connection.");
-        return;
-      }
-      conn = channel;
-      function failJoin() {
-        if (ended || conn !== channel || channel.open) return;
-        conn = null;
-        admitted = false;
-        channel.close();
-        if (host) {
-          roomStatus();
-          status(
-            "Your friend could not connect. They can retry with the same key.",
-          );
-        } else retryMessage(directJoinMessage());
-      }
-      const timeout = setTimeout(failJoin, 25000);
-      channel.on("open", () => {
-        clearTimeout(timeout);
-        if (host) {
-          send({ kind: "welcome" });
-          if (entered) send({ kind: "ready" });
-        }
-      });
-      channel.on("data", (p) => {
-        if (!p || typeof p !== "object") return;
-        if (!host && p.kind === "full") {
-          retryMessage(
-            "This room already has two friends. Retry once a spot opens.",
-          );
-          return;
-        }
-        if (!host && p.kind === "welcome") {
-          admitted = true;
-          $("enter").disabled = false;
-          $("copy").disabled = false;
-          roomStatus();
-          if (entered) send({ kind: "ready" });
-        }
-        if (p.kind === "ready" && (host || admitted)) {
-          friendReady = true;
-          roomStatus();
-          refreshMedia();
-          if (host) broadcastMusic();
-        }
-        if (!entered || !friendReady) return;
-        if (p.kind === "chat" && typeof p.text === "string")
-          message("Friend", p.text);
-        if (host && p.kind === "track" && validTrack(p.id)) appendTrack(p.id);
-        if (
-          !host &&
-          p.kind === "music" &&
-          Array.isArray(p.queue) &&
-          p.queue.length <= 50 &&
-          p.queue.every(validTrack)
-        ) {
-          queue = p.queue;
-          playing = !!p.playing;
-          offset = Number.isFinite(p.time) ? Math.max(0, p.time) : 0;
-          renderMusic();
-        }
-        if (p.kind === "visual") {
-          if (Number.isSafeInteger(p.revision)) {
-            if (p.revision < remoteRevision) return;
-            remoteRevision = p.revision;
-          }
-          remoteEnabled = Boolean(p.on);
-          if (p.source === "camera" || p.source === "screen")
-            remoteSource = p.source;
-          else if (!p.on) remoteSource = null;
-          renderStage();
-        }
-      });
-      channel.on("close", () => {
-        clearTimeout(timeout);
-        if (ended || conn !== channel) return;
-        conn = null;
-        friendReady = false;
-        incoming?.close();
-        outgoing?.close();
-        outgoing = null;
-        outgoingTracks = [];
-        remoteRevision = 0;
-        remoteEnabled = false;
-        remoteSource = null;
-        $("resume-media").hidden = true;
-        showStream(remoteVideo, null);
-        dialog.querySelector(".ar-messages").replaceChildren();
-        if (host) {
-          roomStatus();
-          status("Your friend left. This room key is still open.");
-        } else if (admitted) {
-          cleanup();
-        } else if (!$("status").textContent.includes("already"))
-          retryMessage(
-            "The room connection closed. Keep the host tab open and retry.",
-          );
-      });
-      channel.on("error", () => {
-        clearTimeout(timeout);
-        if (!channel.open) failJoin();
-        else status("The room connection was interrupted.");
-      });
-    }
-
-    async function registerInvite(instance) {
-      try {
-        const response = await fetch("/api/atlas/invite", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ peerId }),
-        });
-        if (!response.ok) throw new Error("Invite unavailable");
-        const invite = await response.json();
-        if (!/^[A-Z]{4}$/.test(invite.code)) throw new Error("Invalid key");
-        if (ended || peer !== instance || !instance.open) return;
-        code = invite.code;
-        dialog.querySelector(".ar-key code").textContent = code;
-        $("enter").disabled = false;
-        $("copy").disabled = false;
-        roomStatus();
-      } catch {
-        if (!ended && peer === instance)
-          retryMessage("Could not get a room key. Retry the connection.");
-      }
-    }
-    const dialHost = () => bind(peer.connect(peerId, { reliable: true }));
-    async function loadIceConfig() {
-      try {
-        const response = await fetch("/api/atlas/ice", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ peerId }),
-          signal: AbortSignal.timeout(7000),
-        });
-        if (response.status !== 200) return;
-        const { iceServers } = await response.json();
-        if (Array.isArray(iceServers) && iceServers.length)
-          return { iceServers };
-      } catch {
-        // If the relay is unavailable, let PeerJS try its default ICE servers.
-      }
-    }
-
-    $("retry").onclick = () => {
-      $("retry").hidden = true;
-      status("Reconnecting…");
-      if (peer?.open && !peer.disconnected) {
-        if (host) registerInvite(peer);
-        else if (conn?.open) roomStatus();
-        else {
-          const previous = conn;
-          conn = null;
-          previous?.close();
-          dialHost();
-        }
-        return;
-      }
-      if (peer?.disconnected && !peer.destroyed) {
-        peer.reconnect();
-        return;
-      }
-      startPeer();
-    };
-
-    async function startPeer() {
-      if (ended || connecting) return;
-      connecting = true;
-      try {
-        if (!window.Peer)
-          await (peerLibrary ||= loadScript("peerjs.min.js").catch((e) => {
-            peerLibrary = null;
-            throw e;
-          }));
-        if (ended) return;
-        const config = await loadIceConfig();
-        relayAvailable = Boolean(config);
-        if (ended) return;
-        const options = {
-          host: location.hostname,
-          path: "/signal",
-          secure: location.protocol === "https:",
-          port: Number(
-            location.port || (location.protocol === "https:" ? 443 : 80),
-          ),
-          ...(config && { config }),
-        };
-        const previous = peer;
-        peer = null;
-        previous?.destroy();
-        const instance = host ? new Peer(peerId, options) : new Peer(options);
-        peer = instance;
-        setTimeout(() => {
-          if (
-            !ended &&
-            peer === instance &&
-            !instance.open &&
-            $("retry").hidden
-          ) {
-            retryMessage(
-              "The room server hasn’t responded. Retry the connection.",
-            );
-          }
-        }, 15000);
-        instance.on("open", () => {
-          if (peer !== instance || ended) return;
-          if (host) {
-            registerInvite(instance);
-          } else if (!conn) dialHost();
-        });
-        instance.on("connection", (channel) => {
-          if (ended || peer !== instance) {
-            channel.close();
-            return;
-          }
-          if (host && conn && !conn.open && conn.peer === channel.peer) {
-            const previous = conn;
-            conn = null;
-            previous.close();
-          }
-          if (!host || conn) {
-            channel.on("open", () => {
-              channel.send({ kind: "full" });
-              setTimeout(() => channel.close(), 400);
-            });
-            return;
-          }
-          bind(channel);
-        });
-        instance.on("call", (call) => {
-          if (
-            ended ||
-            peer !== instance ||
-            !entered ||
-            !conn?.open ||
-            call.peer !== conn.peer
-          ) {
-            call.close();
-            return;
-          }
-          const { source, revision } = call.metadata || {};
-          if (Number.isSafeInteger(revision)) {
-            if (revision < remoteRevision) {
-              call.close();
-              return;
-            }
-            remoteRevision = revision;
-          }
-          incoming?.close();
-          incoming = call;
-          call.on("stream", (stream) => {
-            if (
-              ended ||
-              incoming !== call ||
-              (revision && revision < remoteRevision)
-            )
-              return;
-            remoteSource =
-              source === "camera" || source === "screen" ? source : null;
-            remoteEnabled = stream.getVideoTracks().length > 0;
-            $("resume-media").hidden = true;
-            showStream(remoteVideo, stream, remoteSource);
-            playIncomingMedia();
-          });
-          call.on("close", () => {
-            if (incoming !== call) return;
-            $("resume-media").hidden = true;
-            showStream(remoteVideo, null);
-          });
-          call.answer();
-        });
-        instance.on("error", (error) => {
-          if (ended || peer !== instance) return;
-          if (error.type === "peer-unavailable") {
-            const channel = conn;
-            if (!channel?.open) {
-              conn = null;
-              channel?.close();
-            }
-            retryMessage(
-              "Room unavailable. Check the key and keep the host tab open.",
-            );
-          } else if (error.type === "webrtc") {
-            if (!conn?.open) retryMessage(directJoinMessage());
-            else status("The call media connection was interrupted.");
-          } else {
-            if (!instance.open) $("copy").disabled = true;
-            retryMessage(
-              "Lost contact with the room server. Retry the connection.",
-            );
-          }
-        });
-        instance.on("disconnected", () => {
-          if (ended || peer !== instance) return;
-          if (host) {
-            $("copy").disabled = true;
-            $("enter").disabled = true;
-            dialog.querySelector(".ar-key code").textContent = "…";
-          }
-          retryMessage(
-            "Lost contact with the room server. Retry the connection.",
-          );
-        });
-      } catch {
-        retryMessage(
-          "The room service could not load. Check your connection and retry.",
-        );
-      } finally {
-        connecting = false;
-      }
-    }
-    await startPeer();
+  let link;
+  let jam;
+  let finished = false;
+  let entered = false;
+  let liveSince = 0;
+  let layout = remember("astra-layout") === "focus" ? "focus" : "together";
+  let swapped = false;
+  let name = remember("astra-name") || "";
+  let unread = 0;
+  let clockOffset = 0;
+  let bestTrip = Infinity;
+  let wakeLock;
+  const local = { mic: null, cam: null, screen: null, sound: null };
+  const mine = { mic: false, cam: false, screen: false, hand: false };
+  let friend = null;
+  let remote = {};
+  let link_state = "waiting";
+  const choice = {
+    mic: remember("astra-mic") || "",
+    cam: remember("astra-cam") || "",
+    speaker: remember("astra-speaker") || "",
   };
-})();
+  const now = () => Date.now() + clockOffset;
+  const friendName = () => friend?.name || "Friend";
+
+  // Notices -------------------------------------------------------------
+  function toast(text, action) {
+    const note = document.createElement(action ? "button" : "p");
+    note.className = "toast";
+    note.textContent = text;
+    if (action) note.onclick = () => (note.remove(), action());
+    $("toasts").append(note);
+    while ($("toasts").children.length > 3) $("toasts").firstChild.remove();
+    setTimeout(() => note.remove(), 4800);
+  }
+
+  // Stage -----------------------------------------------------------------
+  function show(video, track) {
+    const current = video.srcObject?.getVideoTracks()[0];
+    if (current === (track || undefined)) return;
+    video.srcObject = track ? new MediaStream([track]) : null;
+    if (track) video.play().catch(() => {});
+  }
+  function render() {
+    const present = Boolean(friend);
+    const sharing = mine.screen || (present && friend.screen);
+    show(videos.you, mine.cam ? local.cam : null);
+    show(videos.friend, present && friend.cam ? remote.cam : null);
+    show(videos.screen, mine.screen ? local.screen : present && friend.screen ? remote.screen : null);
+    tiles.you.toggleAttribute("data-video", mine.cam);
+    tiles.friend.toggleAttribute("data-video", Boolean(present && friend.cam));
+    tiles.screen.toggleAttribute("data-video", sharing);
+    tiles.friend.hidden = !entered || !present;
+    tiles.screen.hidden = !sharing;
+    stage.dataset.layout = sharing ? "screen" : present ? layout : "solo";
+    stage.toggleAttribute("data-swapped", swapped);
+    stage.toggleAttribute("data-binary", present && !mine.cam && !friend.cam && !sharing);
+    $("invite").hidden = !entered || present;
+    const label = (who, text, muted, hand) => {
+      dialog.querySelector(`[data-name="${who}"]`).textContent = text;
+      dialog.querySelector(`[data-muted="${who}"]`).hidden = !muted;
+      dialog.querySelector(`[data-hand="${who}"]`).hidden = !hand;
+    };
+    label("you", entered && name ? `${name} (you)` : "You", !mine.mic, mine.hand);
+    label("friend", friendName(), present && !friend.mic, present && friend.hand);
+    label("screen", mine.screen ? "Your screen" : `${friendName()}’s screen`, false, false);
+    for (const [key, on, off, glyphOn, glyphOff] of [
+      ["mic", "Mute", "Unmute", "mic", "micOff"],
+      ["cam", "Turn camera off", "Turn camera on", "cam", "camOff"],
+      ["screen", "Stop sharing", "Share your screen", "screen", "screen"],
+    ]) {
+      const button = $(key);
+      if (button.getAttribute("aria-pressed") !== String(mine[key]) || !button.dataset.drawn) {
+        button.innerHTML = icon(mine[key] ? glyphOn : glyphOff);
+        button.dataset.drawn = "yes";
+      }
+      button.setAttribute("aria-pressed", String(mine[key]));
+      const words = `${mine[key] ? on : off} (${{ mic: "M", cam: "V", screen: "S" }[key]})`;
+      button.setAttribute("aria-label", words);
+      button.title = words;
+    }
+    $("raise").setAttribute("aria-pressed", String(mine.hand));
+    $("pip").hidden = !(document.pictureInPictureEnabled && (sharing || (present && friend.cam)));
+    $("layout").hidden = !present || sharing;
+    dialog.toggleAttribute("data-mirror", $("mirror").checked);
+  }
+  const tellFriend = () => link?.send({ k: "me", name, ...mine }, false);
+  function update() {
+    render();
+    tellFriend();
+  }
+
+  // Devices -----------------------------------------------------------------
+  const constraints = {
+    mic: () => ({
+      audio: {
+        deviceId: choice.mic ? { ideal: choice.mic } : undefined,
+        echoCancellation: true,
+        autoGainControl: true,
+        noiseSuppression: $("noise").checked,
+      },
+    }),
+    cam: () => ({
+      video: {
+        deviceId: choice.cam ? { ideal: choice.cam } : undefined,
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30 },
+      },
+    }),
+  };
+  function useTrack(slot, track) {
+    const old = local[slot];
+    local[slot] = track;
+    if (old && old !== track) {
+      old.onended = null;
+      old.stop();
+    }
+    link?.setTrack(slot, track);
+    if (track)
+      track.onended = () => {
+        if (local[slot] !== track) return;
+        useTrack(slot, null);
+        if (slot === "screen") useTrack("sound", null);
+        if (slot in mine) mine[slot] = false;
+        if (slot !== "screen" && slot !== "sound")
+          toast(slot === "mic" ? "Your microphone disconnected." : "Your camera disconnected.");
+        update();
+      };
+    if (slot === "mic") listen("you", track);
+  }
+  const problem = (error, what) =>
+    toast(
+      error.name === "NotAllowedError"
+        ? `Allow ${what} access in your browser’s address bar, then try again.`
+        : error.name === "NotFoundError"
+          ? `No ${what} found on this device.`
+          : `Your ${what} is unavailable. Another app may be using it.`,
+    );
+  async function capture(slot) {
+    const stream = await navigator.mediaDevices.getUserMedia(constraints[slot]());
+    const track = stream.getTracks()[0];
+    if (finished) return track.stop();
+    useTrack(slot, track);
+    listDevices();
+  }
+  const busy = new Set();
+  async function guard(key, action) {
+    if (busy.has(key)) return;
+    busy.add(key);
+    try {
+      await action();
+    } finally {
+      busy.delete(key);
+      if (!finished) update();
+    }
+  }
+  // Muting keeps the microphone open so unmuting is instant.
+  const setMic = (on) =>
+    guard("mic", async () => {
+      try {
+        if (on && !local.mic) await capture("mic");
+        if (local.mic) local.mic.enabled = on;
+        mine.mic = on && Boolean(local.mic);
+      } catch (error) {
+        problem(error, "microphone");
+      }
+    });
+  const setCam = (on) =>
+    guard("cam", async () => {
+      try {
+        if (on) await capture("cam");
+        else useTrack("cam", null);
+        mine.cam = on && Boolean(local.cam);
+      } catch (error) {
+        problem(error, "camera");
+      }
+    });
+  const setScreen = (on) =>
+    guard("screen", async () => {
+      if (!on) {
+        useTrack("screen", null);
+        useTrack("sound", null);
+        mine.screen = false;
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 30 } },
+          audio: true,
+        });
+        const [video] = stream.getVideoTracks();
+        if (finished) return stream.getTracks().forEach((track) => track.stop());
+        video.contentHint = "detail";
+        useTrack("screen", video);
+        useTrack("sound", stream.getAudioTracks()[0] || null);
+        mine.screen = true;
+      } catch (error) {
+        if (error.name !== "NotAllowedError") problem(error, "screen");
+      }
+    });
+  async function listDevices() {
+    const devices = await navigator.mediaDevices?.enumerateDevices().catch(() => []);
+    for (const select of all("[data-pick]")) {
+      const slot = select.dataset.pick;
+      const kind = { mic: "audioinput", cam: "videoinput", speaker: "audiooutput" }[slot];
+      const options = (devices || [])
+        .filter((device) => device.kind === kind && device.deviceId)
+        .map((device, i) => new Option(device.label || `Device ${i + 1}`, device.deviceId));
+      if (!options.length) options.push(new Option("Default", ""));
+      select.replaceChildren(...options);
+      const current = local[slot]?.getSettings?.().deviceId || choice[slot];
+      if (options.some((option) => option.value === current)) select.value = current;
+      if (slot === "speaker")
+        $("speakers").hidden = !voice.setSinkId || options[0].value === "";
+    }
+  }
+  for (const select of all("[data-pick]"))
+    select.onchange = async () => {
+      const slot = select.dataset.pick;
+      choice[slot] = select.value;
+      remember("astra-" + slot, select.value);
+      if (slot === "speaker") voice.setSinkId(select.value).catch(() => toast("That speaker is unavailable."));
+      else if (local[slot])
+        await guard(slot, async () => {
+          try {
+            await capture(slot);
+            if (slot === "mic") local.mic.enabled = mine.mic;
+          } catch (error) {
+            problem(error, slot === "mic" ? "microphone" : "camera");
+          }
+        });
+      else await listDevices();
+    };
+  navigator.mediaDevices?.addEventListener("devicechange", listDevices);
+
+  // Voices --------------------------------------------------------------------
+  // Each person's voice lights their star, and the two together stir the sky.
+  let audio;
+  const ears = {};
+  function listen(who, track) {
+    ears[who]?.source.disconnect();
+    delete ears[who];
+    if (!track) return;
+    audio ||= new AudioContext();
+    audio.resume().catch(() => {});
+    const source = audio.createMediaStreamSource(new MediaStream([track]));
+    const meter = audio.createAnalyser();
+    meter.fftSize = 512;
+    source.connect(meter);
+    ears[who] = { source, meter, data: new Uint8Array(512), level: 0, heard: 0 };
+  }
+  const hearing = setInterval(() => {
+    let loudest = 0;
+    for (const who of ["you", "friend"]) {
+      const ear = ears[who];
+      let level = 0;
+      if (ear && (who === "you" ? mine.mic : friend?.mic)) {
+        ear.meter.getByteTimeDomainData(ear.data);
+        let sum = 0;
+        for (const value of ear.data) sum += (value - 128) ** 2;
+        level = Math.min(1, Math.max(0, Math.sqrt(sum / ear.data.length) / 26 - 0.05));
+        ear.level = level > ear.level ? level : ear.level * 0.86;
+        if (ear.level > 0.1) ear.heard = Date.now();
+        level = ear.level;
+      }
+      tiles[who].style.setProperty("--level", level.toFixed(2));
+      tiles[who].toggleAttribute("data-speaking", level > 0.1);
+      loudest = Math.max(loudest, level);
+    }
+    sky.setEnergy(loudest * 0.7);
+    const talking = Object.values(ears).some((ear) => Date.now() - ear.heard < 900);
+    jam?.duck($("duck").checked && talking && Boolean(friend));
+  }, 70);
+  function hearFriend() {
+    const tracks = [remote.mic, remote.sound].filter(Boolean);
+    voice.srcObject = tracks.length ? new MediaStream(tracks) : null;
+    if (!tracks.length) return;
+    voice.play().then(
+      () => ($("unblock").hidden = true),
+      (error) => {
+        if (error.name === "NotAllowedError") $("unblock").hidden = false;
+      },
+    );
+    if (choice.speaker) voice.setSinkId?.(choice.speaker).catch(() => {});
+    listen("friend", remote.mic);
+  }
+  $("unblock").onclick = () => {
+    $("unblock").hidden = true;
+    audio?.resume();
+    voice.play().catch(() => {});
+  };
+  $("voicevolume").oninput = ({ target }) => {
+    voice.volume = target.value / 100;
+    target.style.setProperty("--fill", target.value + "%");
+  };
+
+  // Panels and popovers ---------------------------------------------------------
+  const compact = matchMedia("(max-width: 860px)");
+  const panels = { music: dialog.querySelector('[data-panel="music"]'), chat: dialog.querySelector('[data-panel="chat"]') };
+  function setPanel(key, shown = !panels[key].hasAttribute("data-open")) {
+    if (shown && compact.matches)
+      for (const other in panels) if (other !== key) setPanel(other, false);
+    panels[key].toggleAttribute("data-open", shown);
+    // Music keeps its player on screen while something is on.
+    panels[key].hidden = !shown && !(key === "music" && jam?.active);
+    dialog.toggleAttribute("data-" + key + "-open", shown);
+    $(key).setAttribute("aria-expanded", String(shown));
+    if (key === "chat" && shown) {
+      unread = 0;
+      $("chat").removeAttribute("data-count");
+      $("log").scrollTop = $("log").scrollHeight;
+    }
+    if (shown && !compact.matches) {
+      if (key === "chat") $("chatinput").focus({ preventScroll: true });
+      else jam?.focus();
+    }
+  }
+  function setPopover(key) {
+    for (const popover of all("[data-popover]")) {
+      const shown = popover.dataset.popover === key && popover.hidden;
+      popover.hidden = !shown;
+      $(popover.dataset.popover).setAttribute("aria-expanded", String(shown));
+    }
+  }
+  for (const key of ["react", "scene", "tune"]) $(key).onclick = () => setPopover(key);
+  $("music").onclick = () => setPanel("music");
+  $("chat").onclick = () => setPanel("chat");
+  dialog.addEventListener("pointerdown", ({ target }) => {
+    if (!target.closest("[data-popover], [aria-expanded]")) setPopover();
+  });
+
+  // Chat ----------------------------------------------------------------------
+  function linkify(target, text) {
+    for (const part of text.split(/(https?:\/\/[^\s<>"]+)/g)) {
+      if (/^https?:\/\//.test(part)) {
+        const anchor = document.createElement("a");
+        anchor.href = part;
+        anchor.target = "_blank";
+        anchor.rel = "noopener noreferrer";
+        anchor.textContent = part;
+        target.append(anchor);
+      } else target.append(part);
+    }
+  }
+  function message(who, text) {
+    dialog.querySelector(".chat-empty")?.remove();
+    const log = $("log");
+    const line = document.createElement("p");
+    line.className = "line";
+    line.dataset.from = who;
+    if (log.lastElementChild?.dataset.from === who) line.dataset.again = "";
+    linkify(line, text);
+    const time = document.createElement("time");
+    time.textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    line.append(time);
+    log.append(line);
+    log.scrollTop = log.scrollHeight;
+  }
+  let typedAt = 0;
+  $("chatinput").oninput = () => {
+    if (Date.now() - typedAt < 1500) return;
+    typedAt = Date.now();
+    link?.send({ k: "typing" }, false);
+  };
+  $("chatform").onsubmit = (event) => {
+    event.preventDefault();
+    const text = $("chatinput").value.trim();
+    if (!text) return;
+    if (!friend) return toast("Your friend isn’t here yet.");
+    link.send({ k: "chat", text });
+    message("you", text);
+    $("chatinput").value = "";
+    typedAt = 0;
+  };
+  let typingTimer;
+  function typing(on) {
+    clearTimeout(typingTimer);
+    $("typing").textContent = on ? `${friendName()} is typing…` : "";
+    if (on) typingTimer = setTimeout(() => typing(false), 2600);
+  }
+
+  // Reactions -------------------------------------------------------------------
+  function burst(face, who) {
+    const box = tiles[who].getBoundingClientRect();
+    for (let i = 0; i < 6; i++) {
+      const spark = document.createElement("span");
+      spark.className = "spark";
+      spark.textContent = face;
+      spark.style.cssText = `left:${box.left + box.width * (0.3 + Math.random() * 0.4)}px;top:${box.top + box.height * 0.72}px;--sway:${(Math.random() * 130 - 65).toFixed()}px;--size:${(1.3 + Math.random() * 1.7).toFixed(2)}rem;animation-delay:${i * 90}ms`;
+      spark.onanimationend = () => spark.remove();
+      dialog.append(spark);
+    }
+  }
+  function react(face) {
+    burst(face, "you");
+    link?.send({ k: "react", face }, false);
+  }
+  for (const button of all("[data-face]")) button.onclick = () => react(button.dataset.face);
+  function raise() {
+    mine.hand = !mine.hand;
+    update();
+  }
+  $("raise").onclick = raise;
+
+  // Sky ---------------------------------------------------------------------------
+  let skyChoice = "drift";
+  function setSky(key) {
+    skyChoice = key;
+    sky.setScene(key);
+    for (const button of all("[data-sky]"))
+      button.setAttribute("aria-pressed", String(button.dataset.sky === key));
+  }
+  setSky("drift");
+  for (const button of all("[data-sky]"))
+    button.onclick = () => {
+      setSky(button.dataset.sky);
+      link?.send({ k: "sky", key: skyChoice });
+    };
+
+  // Top bar -------------------------------------------------------------------------
+  $("code").textContent = code;
+  if (host) $("copy-big").innerHTML = [...code].map((letter) => `<span>${letter}</span>`).join("");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast("Key copied");
+    } catch {
+      toast(`Your key is ${code}`);
+    }
+  };
+  $("copy").onclick = copy;
+  if (host) $("copy-big").onclick = copy;
+  $("layout").onclick = () => {
+    layout = layout === "focus" ? "together" : "focus";
+    remember("astra-layout", layout);
+    render();
+  };
+  tiles.you.onclick = () => {
+    if (stage.dataset.layout === "focus") swapped = !swapped;
+    render();
+  };
+  tiles.friend.onclick = () => {
+    if (stage.dataset.layout === "focus" && swapped) swapped = false;
+    render();
+  };
+  $("pip").onclick = async () => {
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else await (mine.screen || friend?.screen ? videos.screen : videos.friend).requestPictureInPicture();
+    } catch {
+      toast("Picture in picture is unavailable right now.");
+    }
+  };
+  const fullscreen = () =>
+    document.fullscreenElement
+      ? document.exitFullscreen()
+      : document.documentElement.requestFullscreen?.().catch(() => {});
+  if (!document.documentElement.requestFullscreen) $("full").hidden = true;
+  $("full").onclick = fullscreen;
+  $("mirror").onchange = render;
+  $("noise").onchange = () => {
+    local.mic?.applyConstraints(constraints.mic().audio).catch(() => {});
+  };
+  if (!navigator.mediaDevices?.getDisplayMedia) $("screen").hidden = true;
+
+  const ticker = setInterval(async () => {
+    if (!liveSince) return;
+    const seconds = Math.floor((Date.now() - liveSince) / 1000);
+    const pad = (value) => String(value).padStart(2, "0");
+    $("clock").textContent =
+      (seconds >= 3600 ? Math.floor(seconds / 3600) + ":" + pad(Math.floor(seconds / 60) % 60) : Math.floor(seconds / 60)) + ":" + pad(seconds % 60);
+    if (seconds % 3) return;
+    const quality = await link?.quality().catch(() => null);
+    if (finished) return;
+    dialog.querySelector(".bars").dataset.bars = quality?.bars || 0;
+    $("pulse").title = quality
+      ? `${quality.rtt} ms round trip${quality.relayed ? ", through a relay" : ", direct"}`
+      : "Reconnecting";
+    if (link_state === "live") $("link").textContent = quality?.bars === 1 ? "Weak connection" : "";
+  }, 1000);
+
+  // Connection ------------------------------------------------------------------------
+  function connected(state) {
+    const before = link_state;
+    link_state = state;
+    const words = {
+      waiting: "",
+      connecting: "Connecting…",
+      live: "",
+      reconnecting: "Reconnecting…",
+      away: `Holding ${friendName()}’s spot…`,
+    };
+    $("link").textContent = words[state];
+    $("pulse").hidden = state === "waiting";
+    dialog.dataset.link = state;
+    if (state === "live") {
+      liveSince ||= Date.now();
+      if (before === "reconnecting" || before === "away") toast("Reconnected");
+    }
+  }
+  function friendLeft() {
+    if (friend) toast(`${friendName()} left. The key still works.`);
+    friend = null;
+    remote = {};
+    liveSince = 0;
+    bestTrip = Infinity;
+    typing(false);
+    listen("friend", null);
+    voice.srcObject = null;
+    render();
+  }
+  function syncClock() {
+    if (!host && link) link.send({ k: "tick", at: Date.now() }, false);
+  }
+  const clockSync = setInterval(syncClock, 20000);
+  function receive(packet) {
+    if (packet.k === "me") {
+      const arrived = !friend;
+      friend = {
+        name: String(packet.name || "").slice(0, 24),
+        mic: Boolean(packet.mic),
+        cam: Boolean(packet.cam),
+        screen: Boolean(packet.screen),
+        hand: Boolean(packet.hand),
+      };
+      if (arrived) toast(`${friendName()} is here`);
+      render();
+    } else if (packet.k === "chat" && typeof packet.text === "string") {
+      const text = packet.text.slice(0, 2000);
+      typing(false);
+      message("friend", text);
+      if (!panels.chat.hasAttribute("data-open")) {
+        $("chat").dataset.count = String(++unread);
+        toast(`${friendName()}: ${text.slice(0, 90)}`, () => setPanel("chat", true));
+      }
+    } else if (packet.k === "typing") typing(true);
+    else if (packet.k === "react" && reactions.includes(packet.face)) burst(packet.face, "friend");
+    else if (packet.k === "sky") {
+      if (packet.key === "drift" || Object.hasOwn(scenes, packet.key)) setSky(packet.key);
+    } else if (packet.k === "jam") jam.receive(packet.state);
+    else if (packet.k === "tick" && host) link.send({ k: "tock", at: packet.at, host: Date.now() }, false);
+    else if (packet.k === "tock" && !host) {
+      const trip = Date.now() - packet.at;
+      if (trip < 0 || !Number.isFinite(packet.host) || trip > bestTrip * 1.5 + 20) return;
+      bestTrip = Math.min(bestTrip, trip);
+      clockOffset = packet.host - (packet.at + trip / 2);
+    }
+  }
+  function begin() {
+    if (entered) return;
+    name = $("myname").value.trim().slice(0, 24);
+    remember("astra-name", name);
+    entered = true;
+    dialog.dataset.phase = "room";
+    $("lobby").hidden = true;
+    keep({ seat, code, host });
+    audio?.resume();
+    jam = createJam({
+      root: panels.music,
+      host,
+      seat,
+      now,
+      myName: () => name || (host ? "Host" : "Guest"),
+      notify: toast,
+      share: (state) => {
+        link?.send({ k: "jam", state }, false);
+        panels.music.hidden = !panels.music.hasAttribute("data-open") && !state.list[state.at];
+      },
+    });
+    const { receive: receiveJam } = jam;
+    jam.receive = (state) => {
+      receiveJam(state);
+      panels.music.hidden = !panels.music.hasAttribute("data-open") && !jam.active;
+    };
+    link = createLink({
+      seat,
+      host,
+      on: {
+        state: connected,
+        tracks(next) {
+          remote = next;
+          for (const who of ["friend", "screen"]) videos[who].srcObject = null;
+          hearFriend();
+          render();
+        },
+        open() {
+          tellFriend();
+          syncClock();
+          setTimeout(syncClock, 700);
+          setTimeout(syncClock, 1800);
+          jam.announce();
+          if (host || skyChoice !== "drift") link.send({ k: "sky", key: skyChoice });
+        },
+        data: receive,
+        left() {
+          if (host) friendLeft();
+          else finish("The host closed the room");
+        },
+        closed: (reason) =>
+          finish(
+            {
+              full: "Two people are already in this room",
+              gone: "This room has ended",
+              replaced: "You opened this room in another tab",
+            }[reason],
+          ),
+      },
+    });
+    for (const slot in local) link.setTrack(slot, local[slot]);
+    keepAwake();
+    render();
+  }
+  async function keepAwake() {
+    if (finished || !entered || document.hidden) return;
+    wakeLock = await navigator.wakeLock?.request("screen").catch(() => null);
+  }
+  document.addEventListener("visibilitychange", keepAwake);
+
+  // Keyboard ------------------------------------------------------------------------------
+  let talking = false;
+  function keydown(event) {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+    if (event.target.closest?.("input, select, textarea")) return;
+    const key = event.key.toLowerCase();
+    if (key === " ") {
+      if (event.target.closest?.("button")) return;
+      event.preventDefault();
+      if (!mine.mic && local.mic) {
+        talking = true;
+        setMic(true);
+      }
+      return;
+    }
+    const actions = {
+      m: () => setMic(!mine.mic),
+      v: () => setCam(!mine.cam),
+      f: fullscreen,
+      ...(entered && {
+        s: () => !$("screen").hidden && setScreen(!mine.screen),
+        c: () => setPanel("chat"),
+        j: () => setPanel("music"),
+        h: raise,
+        ...Object.fromEntries(reactions.map((face, i) => [String(i + 1), () => react(face)])),
+      }),
+    };
+    if (!actions[key]) return;
+    event.preventDefault();
+    actions[key]();
+  }
+  function keyup(event) {
+    if (event.key !== " " || !talking) return;
+    talking = false;
+    setMic(false);
+  }
+  dialog.addEventListener("keydown", keydown);
+  dialog.addEventListener("keyup", keyup);
+  // Escape closes what is open. It never drops the call.
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    if (dialog.querySelector("[data-popover]:not([hidden])")) setPopover();
+    else for (const key in panels) if (panels[key].hasAttribute("data-open")) setPanel(key, false);
+  });
+
+  // Leaving --------------------------------------------------------------------------------
+  const confirmClose = (event) => {
+    if (friend) event.preventDefault();
+  };
+  addEventListener("beforeunload", confirmClose);
+  function stop(goodbye) {
+    if (finished) return;
+    finished = true;
+    link?.close(goodbye);
+    jam?.destroy();
+    for (const slot in local) {
+      if (local[slot]) local[slot].onended = null;
+      local[slot]?.stop();
+    }
+    [hearing, ticker, clockSync].forEach(clearInterval);
+    audio?.close();
+    wakeLock?.release().catch(() => {});
+    document.removeEventListener("visibilitychange", keepAwake);
+    navigator.mediaDevices?.removeEventListener("devicechange", listDevices);
+    removeEventListener("beforeunload", confirmClose);
+    if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+    voice.srcObject = null;
+    sky.setEnergy(0);
+    keep(null);
+  }
+  function finish(title) {
+    stop(false);
+    dialog.dataset.phase = "ended";
+    $("endtitle").textContent = title;
+    $("ending").hidden = false;
+    $("ending").querySelector("button").focus();
+  }
+  function goBack() {
+    stop(true);
+    sky.setScene("drift");
+    sky.mount(document.body);
+    dialog.close();
+    dialog.remove();
+    done();
+  }
+  $("leave").onclick = goBack;
+  for (const button of all("[data-back]")) button.onclick = goBack;
+  $("enter").onclick = begin;
+  $("myname").value = name;
+  $("myname").onkeydown = ({ key }) => key === "Enter" && begin();
+  $("mic").onclick = () => setMic(!mine.mic);
+  $("cam").onclick = () => setCam(!mine.cam);
+  $("screen").onclick = () => setScreen(!mine.screen);
+  render();
+  listDevices();
+  $("myname").focus();
+}
