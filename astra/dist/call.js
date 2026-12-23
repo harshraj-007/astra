@@ -7,15 +7,10 @@
 
 const slots = ["mic", "cam", "screen", "sound"];
 const kinds = { mic: "audio", cam: "video", screen: "video", sound: "audio" };
+// Direct routes only. Strict networks also need the relay set by ASTRA_TURN_*.
 const fallbackIce = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun.cloudflare.com:3478" },
-  // PeerJS's shared public relay. Configure ASTRA_TURN_* for a dependable one.
-  {
-    urls: ["turn:eu-0.turn.peerjs.com:3478", "turn:us-0.turn.peerjs.com:3478"],
-    username: "peerjs",
-    credential: "peerjsp",
-  },
 ];
 const randomId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) =>
@@ -43,6 +38,8 @@ export function createLink({ seat, host, on }) {
   let repairTimer;
   let repairs = 0;
   let everLive = false;
+  let blockedTimer;
+  let relay = false;
   let state = "waiting";
   let outbox = [];
   let lastLoss;
@@ -50,6 +47,10 @@ export function createLink({ seat, host, on }) {
   function setState(next) {
     if (next === state || ended) return;
     state = next;
+    clearTimeout(blockedTimer);
+    // Repairs carry on in the background. This only tells people what is wrong.
+    if (next === "connecting" || next === "reconnecting")
+      blockedTimer = setTimeout(() => setState("blocked"), 25000);
     on.state?.(next);
   }
   const live = () => pc?.connectionState === "connected";
@@ -111,7 +112,7 @@ export function createLink({ seat, host, on }) {
     const returning = peerClient === id;
     peerClient = id;
     if (returning && live()) return;
-    if (!live() || !returning) setState(everLive ? "reconnecting" : "connecting");
+    if (!returning || (!live() && state !== "blocked")) setState(everLive ? "reconnecting" : "connecting");
     if (host) {
       work = work
         .then(() => (returning && pc ? offer(true) : build()))
@@ -149,11 +150,17 @@ export function createLink({ seat, host, on }) {
       });
       if (response.status === 200) {
         const { iceServers } = await response.json();
-        if (iceServers?.length) return { iceServers };
+        if (iceServers?.length) {
+          relay = iceServers.some((server) =>
+            [server.urls].flat().some((url) => /^turns?:/.test(url)),
+          );
+          return { iceServers };
+        }
       }
     } catch {
       // Fall through to the public servers.
     }
+    relay = false;
     return { iceServers: fallbackIce };
   }
   function dropPeer() {
@@ -191,7 +198,7 @@ export function createLink({ seat, host, on }) {
         // Often heals by itself within a moment.
         scheduleRepair(2500);
       } else if (now === "failed") {
-        setState("reconnecting");
+        if (everLive && state !== "blocked") setState("reconnecting");
         scheduleRepair(0);
       }
     };
@@ -298,7 +305,7 @@ export function createLink({ seat, host, on }) {
     clearTimeout(repairTimer);
     repairTimer = setTimeout(() => {
       if (ended || live()) return;
-      if (everLive) setState("reconnecting");
+      if (everLive && state === "live") setState("reconnecting");
       if (joined && peerClient) {
         if (host) work = work.then(repair).catch(console.warn);
         else signal({ repair: true });
@@ -360,6 +367,7 @@ export function createLink({ seat, host, on }) {
     if (goodbye && socket?.readyState === WebSocket.OPEN)
       socket.send('{"t":"leave"}');
     ended = true;
+    clearTimeout(blockedTimer);
     clearInterval(heartbeat);
     clearTimeout(reconnectTimer);
     removeEventListener("online", wake);
@@ -375,6 +383,9 @@ export function createLink({ seat, host, on }) {
   return {
     get state() {
       return state;
+    },
+    get relay() {
+      return relay;
     },
     send(packet, keep = true) {
       const text = JSON.stringify(packet);

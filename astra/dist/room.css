@@ -355,8 +355,13 @@
   text-align: center;
   text-shadow: 0 1px 14px #000b;
 }
+.invite [hidden] {
+  display: none;
+}
 .invite p {
-  margin: 0 0 10px;
+  max-width: 34ch;
+  margin: 18px auto 10px;
+  text-wrap: balance;
   font-size: 1.12rem;
 }
 .invite small {

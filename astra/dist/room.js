@@ -87,8 +87,8 @@ function runRoom({ seat, code }, host, done) {
       ${tile("friend", "Your friend")}
       ${tile("you", "You")}
       <section class="invite" data-invite hidden>
-        <p>${host ? "Your sky is open. Send your friend this key." : "You’re in. Waiting for your host."}</p>
-        ${host ? '<button type="button" class="invite-key" data-copy-big aria-label="Copy the room key"></button><small>They type it into the atlas search.</small>' : ""}
+        <p data-invite-text role="status"></p>
+        ${host ? '<button type="button" class="invite-key" data-copy-big aria-label="Copy the room key"></button><small data-copy-hint>They type it into the atlas search.</small>' : ""}
       </section>
       <section class="lobby" data-lobby>
         <h1>${host ? "Your sky is ready" : "You found the room"}</h1>
@@ -658,16 +658,32 @@ function runRoom({ seat, code }, host, done) {
     const words = {
       waiting: "",
       connecting: "Connecting…",
+      blocked: "Blocked",
       live: "",
       reconnecting: "Reconnecting…",
       away: `Holding ${friendName()}’s spot…`,
     };
     $("link").textContent = words[state];
+    const met = state === "connecting" || state === "blocked";
+    $("invite-text").textContent =
+      state === "blocked"
+        ? link?.relay
+          ? "You found each other, but the call can’t get through. Still trying."
+          : "You found each other, but these networks block a direct call. Try the same Wi-Fi. Still trying."
+        : state === "connecting"
+          ? `Found ${host ? "your friend" : "your host"}. Connecting the call…`
+          : host
+            ? "Your sky is open. Send your friend this key."
+            : "Your host isn’t here yet. You’ll connect as soon as they are.";
+    if (host) $("copy-big").hidden = $("copy-hint").hidden = met;
     $("pulse").hidden = state === "waiting";
     dialog.dataset.link = state;
+    const liveBefore = liveSince;
+    if (state === "live") liveSince ||= Date.now();
+    // No timer or signal bars until a call has really started.
+    $("clock").hidden = dialog.querySelector(".bars").hidden = !liveSince;
     if (state === "live") {
-      liveSince ||= Date.now();
-      if (before === "reconnecting" || before === "away") toast("Reconnected");
+      if (liveBefore && ["reconnecting", "away", "blocked"].includes(before)) toast("Reconnected");
     }
   }
   function friendLeft() {
@@ -744,6 +760,7 @@ function runRoom({ seat, code }, host, done) {
       receiveJam(state);
       panels.music.hidden = !panels.music.hasAttribute("data-open") && !jam.active;
     };
+    connected("waiting");
     link = createLink({
       seat,
       host,
